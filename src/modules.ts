@@ -8,7 +8,7 @@ export type ModuleDef = {
 };
 
 export const MODULES: ModuleDef[] = [
-  { id: 'fertilidad', name: 'Fertilidad (Creighton)', desc: 'Registro diario y gráfica por ciclos', phase: 1 },
+  { id: 'fertilidad', name: 'Fertilidad (Creighton)', desc: 'Registro diario y gráfica por ciclos', phase: 1, path: '/fertilidad' },
   { id: 'calendario', name: 'Calendario y compromisos', desc: 'Cumpleaños, eventos y avisos', phase: 2 },
   { id: 'economia', name: 'Economía', desc: 'Ingresos, deudas, cuentas y metas de ahorro', phase: 3 },
   { id: 'salud', name: 'Salud', desc: 'Citas médicas y cartillas de vacunación', phase: 4 },

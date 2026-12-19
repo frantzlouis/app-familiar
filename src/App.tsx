@@ -6,6 +6,7 @@ import Login from './pages/Login';
 import Home from './pages/Home';
 import Familia from './pages/Familia';
 import Usuarios from './pages/Usuarios';
+import Creighton from './pages/Creighton';
 
 export default function App() {
   const { session, membership, loading, error, refresh, signOut } = useSession();
@@ -40,6 +41,7 @@ export default function App() {
         <Routes>
           <Route path="/" element={<Home />} />
           <Route path="/familia" element={<Familia />} />
+          <Route path="/fertilidad" element={<Creighton />} />
           <Route path="/usuarios" element={membership.is_admin ? <Usuarios /> : <Navigate to="/" />} />
           <Route path="*" element={<Navigate to="/" />} />
         </Routes>
