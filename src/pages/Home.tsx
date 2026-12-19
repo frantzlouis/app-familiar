@@ -2,22 +2,23 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
 import { useSession } from '../lib/session';
-import { birthdayLabel, nextBirthday } from '../lib/dates';
+import { addDays, fmtLong, todayStr } from '../lib/creighton';
+import { occurrences, type EventRow, type Occurrence } from '../lib/calendar';
 import { MODULES } from '../modules';
 import type { Person } from '../lib/types';
 
 export default function Home() {
   const { membership } = useSession();
-  const [upcoming, setUpcoming] = useState<Person[]>([]);
+  const [upcoming, setUpcoming] = useState<Occurrence[]>([]);
 
   useEffect(() => {
-    supabase.from('people').select('id, full_name, nickname, birth_date').not('birth_date', 'is', null)
-      .then(({ data }) => {
-        const list = ((data ?? []) as Person[])
-          .sort((a, b) => nextBirthday(a.birth_date!).days - nextBirthday(b.birth_date!).days)
-          .slice(0, 3);
-        setUpcoming(list);
-      });
+    const t = todayStr();
+    Promise.all([
+      supabase.from('events').select('*'),
+      supabase.from('people').select('*').not('birth_date', 'is', null)
+    ]).then(([e, p]) => {
+      setUpcoming(occurrences((e.data ?? []) as EventRow[], (p.data ?? []) as Person[], t, addDays(t, 30)).slice(0, 4));
+    });
   }, []);
 
   const roles = [membership?.is_admin && 'Administrador', membership?.is_manager && 'Gerente'].filter(Boolean).join(' · ');
@@ -28,14 +29,14 @@ export default function Home() {
       <p className="muted">{roles || 'Solo lectura'}</p>
 
       {upcoming.length > 0 && (
-        <section className="card">
-          <h2>Próximos cumpleaños</h2>
+        <Link to="/calendario" className="card upcoming">
+          <h2>Próximo en el calendario</h2>
           <ul className="plain">
-            {upcoming.map(p => (
-              <li key={p.id}><b>{p.nickname || p.full_name}</b> · {birthdayLabel(p.birth_date!)}</li>
+            {upcoming.map(o => (
+              <li key={o.key}><i className="dot" style={{ background: o.color }} /> <b>{o.title}</b> · <span className="cap-inline">{fmtLong(o.date)}</span>{o.time ? ` · ${o.time}` : ''}</li>
             ))}
           </ul>
-        </section>
+        </Link>
       )}
 
       <h2>Familia</h2>
