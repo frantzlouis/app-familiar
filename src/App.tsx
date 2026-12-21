@@ -16,6 +16,7 @@ import Recetas from './pages/Recetas';
 import Tareas from './pages/Tareas';
 import Documentos from './pages/Documentos';
 import Hogar from './pages/Hogar';
+import Profesional from './pages/Profesional';
 
 export default function App() {
   const { session, membership, loading, error, refresh, signOut } = useSession();
@@ -61,6 +62,7 @@ export default function App() {
           <Route path="/tareas" element={<Tareas />} />
           <Route path="/documentos" element={<Documentos />} />
           <Route path="/hogar" element={<Hogar />} />
+          <Route path="/profesional" element={<Profesional />} />
           <Route path="/usuarios" element={membership.is_admin ? <Usuarios /> : <Navigate to="/" />} />
           <Route path="*" element={<Navigate to="/" />} />
         </Routes>

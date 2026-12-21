@@ -20,6 +20,6 @@ export const MODULES: ModuleDef[] = [
   { id: 'tareas', name: 'Tareas de la casa', short: 'Tareas', desc: 'Tareas por día y por persona', phase: 6, icon: 'check', fg: '#5B3E8F', bg: '#ECE5F6', path: '/tareas' },
   { id: 'documentos', name: 'Documentos', short: 'Documentos', desc: 'Documentos de la familia por categoría', phase: 7, icon: 'doc', fg: '#37474F', bg: '#E6EBEE', path: '/documentos' },
   { id: 'hogar', name: 'Hogar y pertenencias', short: 'Hogar', desc: 'Inventario, garantías, auto y verificación', phase: 7, icon: 'house', fg: '#7A4A1E', bg: '#F3E7DA', path: '/hogar' },
-  { id: 'profesional', name: 'Profesional', short: 'Profesional', desc: 'Retos, planes de estudio y simulacros', phase: 8, icon: 'cap', fg: '#1D5E7A', bg: '#DDEFF6' },
+  { id: 'profesional', name: 'Profesional', short: 'Profesional', desc: 'Retos, planes de estudio y simulacros', phase: 8, icon: 'cap', fg: '#1D5E7A', bg: '#DDEFF6', path: '/profesional' },
   { id: 'escuela', name: 'Escuela', short: 'Escuela', desc: 'Calendario SEP, juntas, tareas y calificaciones', phase: 9, icon: 'book', fg: '#8A5A00', bg: '#FFF1C9' }
 ];
