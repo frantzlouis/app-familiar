@@ -287,3 +287,8 @@ button.ghost { display: inline-flex; align-items: center; justify-content: cente
 .chores-today .ti { width: 36px; height: 36px; border-radius: 10px; display: flex; align-items: center; justify-content: center; }
 .chores-today .tt { flex: 1; font-weight: 600; }
 .chores-today .tw { font-size: 13px; font-weight: 700; }
+
+/* ---------- Documentos y Hogar ---------- */
+.btn-link { display: inline-flex; align-items: center; min-height: 36px; padding: 6px 14px; border-radius: 10px; background: var(--brand); color: #fff; text-decoration: none; font-weight: 700; font-size: 14px; }
+.car-box { margin-top: 8px; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; background: var(--bg); border-radius: 10px; padding: 8px 10px; }
+input[type=file] { font-size: 14px; padding: 8px; }

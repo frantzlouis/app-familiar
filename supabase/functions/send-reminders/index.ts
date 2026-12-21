@@ -91,14 +91,14 @@ function* dates(start: string, repeat: string, from: string, to: string): Genera
   }
 }
 
-const when = (min: number) => ({ 10080: 'En una semana', 1440: 'Mañana', 120: 'En 2 horas', 30: 'En 30 minutos' } as Record<number, string>)[min] ?? `En ${min} min`;
+const when = (min: number) => ({ 43200: 'En un mes', 10080: 'En una semana', 4320: 'En 3 días', 1440: 'Mañana', 120: 'En 2 horas', 30: 'En 30 minutos' } as Record<number, string>)[min] ?? `En ${Math.round(min / 1440)} días`;
 const hm = (t: string | null) => (t ? t.slice(0, 5) : null);
 
 type Notice = { key: string; family_id: string; at: number; title: string; body: string; url: string };
 
 async function dueNotices(now: number): Promise<Notice[]> {
   const from = addDays(localToday(), -1);
-  const to = addDays(localToday(), 8);   // cubre el aviso de "1 semana antes"
+  const to = addDays(localToday(), 32);  // cubre el aviso de "1 mes antes"
   const out: Notice[] = [];
 
   const { data: events } = await db.from('events').select('*');

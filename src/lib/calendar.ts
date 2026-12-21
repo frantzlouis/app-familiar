@@ -34,7 +34,7 @@ export const BIRTHDAY: [string, string, string] = ['cumple', 'Cumpleaños', '#B4
 export const kindInfo = (k: string) => (k === 'cumple' ? BIRTHDAY : KINDS.find(x => x[0] === k) ?? KINDS[5]);
 
 export const REPEATS: [Repeat, string][] = [['none', 'No se repite'], ['weekly', 'Cada semana'], ['monthly', 'Cada mes'], ['yearly', 'Cada año']];
-export const REMINDERS: [number, string][] = [[10080, '1 semana antes'], [1440, '1 día antes'], [120, '2 horas antes'], [30, '30 min antes']];
+export const REMINDERS: [number, string][] = [[43200, '1 mes antes'], [10080, '1 semana antes'], [4320, '3 días antes'], [1440, '1 día antes'], [120, '2 horas antes'], [30, '30 min antes']];
 
 export const MONTHS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 export const WEEKDAYS = ['L', 'M', 'M', 'J', 'V', 'S', 'D'];

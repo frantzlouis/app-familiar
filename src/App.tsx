@@ -14,6 +14,8 @@ import Salud from './pages/Salud';
 import Mas from './pages/Mas';
 import Recetas from './pages/Recetas';
 import Tareas from './pages/Tareas';
+import Documentos from './pages/Documentos';
+import Hogar from './pages/Hogar';
 
 export default function App() {
   const { session, membership, loading, error, refresh, signOut } = useSession();
@@ -57,6 +59,8 @@ export default function App() {
           <Route path="/mas" element={<Mas />} />
           <Route path="/recetas" element={<Recetas />} />
           <Route path="/tareas" element={<Tareas />} />
+          <Route path="/documentos" element={<Documentos />} />
+          <Route path="/hogar" element={<Hogar />} />
           <Route path="/usuarios" element={membership.is_admin ? <Usuarios /> : <Navigate to="/" />} />
           <Route path="*" element={<Navigate to="/" />} />
         </Routes>

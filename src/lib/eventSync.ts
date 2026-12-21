@@ -10,6 +10,7 @@ export type EventSpec = {
   notes?: string | null;
   person_ids?: string[];
   reminders: number[];
+  repeat?: string;
 };
 
 // Mantiene un evento del Calendario ligado a un registro (cita, vacuna, deuda…).
