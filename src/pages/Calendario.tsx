@@ -3,6 +3,8 @@ import { Link } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
 import { useSession } from '../lib/session';
 import type { Person } from '../lib/types';
+import DoneButton from '../components/DoneButton';
+import { doneKey, loadDone, loadLinkedDebts, type DoneRow, type LinkedDebt } from '../lib/eventDone';
 import { addDays, fmtLong, todayStr } from '../lib/creighton';
 import {
   KINDS, MONTHS, REMINDERS, REPEATS, WEEKDAYS, daysInMonth, hm, kindInfo, occurrences, ymd,
@@ -28,12 +30,17 @@ export default function Calendario() {
   const [msg, setMsg] = useState<{ text: string; err?: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
   const [confirmDel, setConfirmDel] = useState(false);
+  const [done, setDone] = useState<Map<string, DoneRow>>(new Map());
+  const [debts, setDebts] = useState<Map<string, LinkedDebt>>(new Map());
 
   const load = useCallback(async () => {
-    const [e, p] = await Promise.all([
+    const [e, p, dn, db] = await Promise.all([
       supabase.from('events').select('*').order('start_date'),
-      supabase.from('people').select('*').order('full_name')
+      supabase.from('people').select('*').order('full_name'),
+      loadDone(),
+      loadLinkedDebts()
     ]);
+    setDone(dn); setDebts(db);
     if (e.error || p.error) { setMsg({ text: (e.error || p.error)!.message, err: true }); return; }
     setEvents(e.data as EventRow[]);
     setPeople(p.data as Person[]);
@@ -126,13 +133,15 @@ export default function Calendario() {
         </span>
       </>
     );
+    const d = e ? done.get(doneKey(e.id, o.date)) : undefined;
     return (
-      <li className="ev">
+      <li className={'ev' + (d ? ' ev-done' : '')}>
         {e && canEdit
           ? <button type="button" className="ev-btn" onClick={() => edit(o)}>{body}</button>
           : o.person
             ? <Link to="/familia" className="ev-btn">{body}</Link>
             : <div className="ev-btn">{body}</div>}
+        {e && canEdit && <div className="ev-act"><DoneButton occ={o} familyId={membership!.family_id} done={d} debt={debts.get(e.id)} onChange={load} /></div>}
       </li>
     );
   };

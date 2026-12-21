@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
 import { useSession } from '../lib/session';
@@ -7,6 +7,8 @@ import { occurrences, type EventRow, type Occurrence } from '../lib/calendar';
 import { MODULES } from '../modules';
 import type { Person } from '../lib/types';
 import Icon from '../components/Icon';
+import DoneButton from '../components/DoneButton';
+import { doneKey, loadDone, loadLinkedDebts, type DoneRow, type LinkedDebt } from '../lib/eventDone';
 
 const when = (date: string, time: string | null) => {
   const d = diffDays(todayStr(), date);
@@ -21,14 +23,21 @@ export default function Home() {
   const [y, m, d] = today.split('-').map(Number);
   const dateLabel = new Date(y, m - 1, d).toLocaleDateString('es-MX', { weekday: 'long', day: 'numeric', month: 'long' });
 
-  useEffect(() => {
-    Promise.all([
+  const [done, setDone] = useState<Map<string, DoneRow>>(new Map());
+  const [debts, setDebts] = useState<Map<string, LinkedDebt>>(new Map());
+
+  const load = useCallback(async () => {
+    const [e, p, dn, db] = await Promise.all([
       supabase.from('events').select('*'),
-      supabase.from('people').select('*').not('birth_date', 'is', null)
-    ]).then(([e, p]) => {
-      setUpcoming(occurrences((e.data ?? []) as EventRow[], (p.data ?? []) as Person[], today, addDays(today, 7)).slice(0, 4));
-    });
+      supabase.from('people').select('*').not('birth_date', 'is', null),
+      loadDone(),
+      loadLinkedDebts()
+    ]);
+    setDone(dn); setDebts(db);
+    const occ = occurrences((e.data ?? []) as EventRow[], (p.data ?? []) as Person[], today, addDays(today, 7));
+    setUpcoming(occ.filter(o => !(o.event && dn.has(doneKey(o.event.id, o.date)))).slice(0, 5));
   }, [today]);
+  useEffect(() => { load(); }, [load]);
 
   return (
     <>
@@ -48,11 +57,14 @@ export default function Home() {
               <ul className="today">
                 {upcoming.map(o => (
                   <li key={o.key}>
+                    <div className="today-row">
                     <Link to="/calendario">
                       <span className="ti" style={{ background: o.color + '22', color: o.color }}><Icon name={o.kind === 'cumple' ? 'cake' : o.kind === 'cita' ? 'cross' : o.kind === 'pago' ? 'wallet' : 'cal'} size={20} /></span>
                       <span className="tt">{o.title}</span>
                       <span className="tw" style={{ color: o.color }}>{when(o.date, o.time)}</span>
                     </Link>
+                    {membership?.is_manager && o.event && <DoneButton occ={o} familyId={membership.family_id} done={done.get(doneKey(o.event.id, o.date))} debt={debts.get(o.event.id)} onChange={load} />}
+                    </div>
                   </li>
                 ))}
               </ul>

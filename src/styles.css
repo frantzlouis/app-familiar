@@ -244,3 +244,18 @@ h1 { font-weight: 800; }
 .menu .mt { flex: 1; display: flex; flex-direction: column; }
 .mi-sm { width: 36px; height: 36px; border-radius: 10px; background: var(--brand-soft); display: flex; align-items: center; justify-content: center; flex: none; }
 button.ghost { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+
+/* ---------- Pagado / Hecho ---------- */
+.today-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0; background: var(--card); border-radius: 16px; box-shadow: 0 1px 2px #0001; }
+.today-row > a { flex: 1 1 200px; box-shadow: none; background: transparent; }
+.today-row > .done-btn { margin-right: 10px; }
+.today-row > .done-confirm { flex-basis: 100%; padding: 0 14px 12px; }
+.done-btn { min-height: 36px; padding: 6px 12px; font-size: 13px; border-radius: 999px; background: var(--brand-soft); color: var(--ink); font-weight: 700; display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.done-btn.is-done { background: light-dark(#dff1e8, #1d3b2f); color: light-dark(#1f6b4f, #6fd3a5); }
+.done-confirm { display: flex; flex-direction: column; gap: 8px; padding: 4px 0; }
+.done-confirm .check { font-size: 14px; color: var(--ink); align-items: flex-start; }
+.ev { display: flex; flex-wrap: wrap; align-items: center; }
+.ev > .ev-btn { flex: 1 1 220px; }
+.ev-act { padding: 0 14px 10px 36px; }
+@media (min-width: 520px) { .ev-act { padding: 0 14px 0 0; } }
+.ev-done .ev-text b { text-decoration: line-through; color: var(--muted); }

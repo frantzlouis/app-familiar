@@ -102,10 +102,14 @@ async function dueNotices(now: number): Promise<Notice[]> {
   const out: Notice[] = [];
 
   const { data: events } = await db.from('events').select('*');
+  // Fechas ya marcadas como pagadas/hechas: no se avisan
+  const { data: doneRows } = await db.from('event_done').select('event_id, occ_date');
+  const done = new Set((doneRows ?? []).map((r: { event_id: string; occ_date: string }) => `${r.event_id}|${r.occ_date}`));
   for (const e of events ?? []) {
     const base = e.all_day ? '09:00' : (hm(e.start_time) ?? '09:00');
     const detail = [e.all_day ? 'Todo el día' : hm(e.start_time), e.leave_time ? `Salir ${hm(e.leave_time)}` : null, e.location].filter(Boolean).join(' · ');
     for (const date of dates(e.start_date, e.repeat, from, to)) {
+      if (done.has(`${e.id}|${date}`)) continue;
       const start = localToUtc(date, base);
       for (const min of (e.reminders ?? []) as number[]) {
         out.push({ key: `ev|${e.id}|${date}|${min}`, family_id: e.family_id, at: start - min * 60000, title: `${when(min)}: ${e.title}`, body: detail, url: `${APP_URL}#/calendario` });
