@@ -1,0 +1,165 @@
+// Supabase Edge Function: send-reminders
+// - Llamada cada 5 minutos por pg_cron (encabezado x-cron-secret): envía los avisos que tocan.
+// - Llamada desde la app con { test: true } (sesión del usuario): envía un aviso de prueba a sus celulares.
+// La primera vez que corre genera solas las llaves de avisos (VAPID).
+import { createClient } from 'npm:@supabase/supabase-js@2';
+import webpush from 'npm:web-push@3.6.7';
+
+const APP_URL = 'https://frantzlouis.github.io/app-familiar/';
+const TZ_OFFSET_HOURS = -6;            // Ciudad de México (sin horario de verano)
+const WINDOW_MS = 20 * 60 * 1000;      // tolerancia hacia atrás: no se pierde un aviso si una corrida falla
+
+const cors = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-cron-secret',
+  'Access-Control-Allow-Methods': 'POST, OPTIONS'
+};
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json' } });
+
+const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {
+  auth: { persistSession: false }
+});
+
+async function secret(key: string): Promise<string | null> {
+  const { data } = await db.from('app_secrets').select('value').eq('key', key).maybeSingle();
+  return data?.value ?? null;
+}
+
+async function setupVapid() {
+  let pub = (await db.from('public_config').select('value').eq('key', 'vapid_public_key').maybeSingle()).data?.value as string | undefined;
+  let priv = await secret('vapid_private_key');
+  if (!pub || !priv) {
+    const k = webpush.generateVAPIDKeys();
+    pub = k.publicKey; priv = k.privateKey;
+    await db.from('app_secrets').upsert({ key: 'vapid_private_key', value: priv });
+    await db.from('public_config').upsert({ key: 'vapid_public_key', value: pub });
+  }
+  webpush.setVapidDetails(APP_URL, pub, priv);
+}
+
+type Sub = { endpoint: string; p256dh: string; auth: string };
+async function push(subs: Sub[], payload: Record<string, string>): Promise<number> {
+  let ok = 0;
+  for (const s of subs) {
+    try {
+      await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, JSON.stringify(payload), { TTL: 3600 });
+      ok++;
+    } catch (e) {
+      const code = (e as { statusCode?: number }).statusCode;
+      if (code === 404 || code === 410) await db.from('push_subscriptions').delete().eq('endpoint', s.endpoint);
+      else console.error('push error', code, (e as Error).message);
+    }
+  }
+  return ok;
+}
+
+// ---------- Fechas en hora local ----------
+const pad = (n: number) => String(n).padStart(2, '0');
+const ymd = (y: number, m: number, d: number) => `${y}-${pad(m)}-${pad(d)}`;
+const dim = (y: number, m: number) => new Date(Date.UTC(y, m, 0)).getUTCDate();
+const addDays = (s: string, n: number) => { const [y, m, d] = s.split('-').map(Number); const t = new Date(Date.UTC(y, m - 1, d + n)); return ymd(t.getUTCFullYear(), t.getUTCMonth() + 1, t.getUTCDate()); };
+const diffDays = (a: string, b: string) => { const p = (s: string) => { const [y, m, d] = s.split('-').map(Number); return Date.UTC(y, m - 1, d); }; return Math.round((p(b) - p(a)) / 864e5); };
+// instante UTC (ms) de una fecha y hora locales
+const localToUtc = (date: string, time: string) => {
+  const [y, m, d] = date.split('-').map(Number); const [h, mi] = time.split(':').map(Number);
+  return Date.UTC(y, m - 1, d, h, mi) - TZ_OFFSET_HOURS * 3600 * 1000;
+};
+const localToday = () => { const t = new Date(Date.now() + TZ_OFFSET_HOURS * 3600 * 1000); return ymd(t.getUTCFullYear(), t.getUTCMonth() + 1, t.getUTCDate()); };
+
+function* dates(start: string, repeat: string, from: string, to: string): Generator<string> {
+  const [y, m, d] = start.split('-').map(Number);
+  if (repeat === 'none') { if (start >= from && start <= to) yield start; return; }
+  if (repeat === 'weekly') {
+    let cur = start;
+    if (cur < from) cur = addDays(cur, Math.ceil(diffDays(cur, from) / 7) * 7);
+    while (cur <= to) { yield cur; cur = addDays(cur, 7); }
+    return;
+  }
+  const [fy, fm] = from.split('-').map(Number);
+  const [ty] = to.split('-').map(Number);
+  if (repeat === 'monthly') {
+    for (let yy = fy, mm = fm, i = 0; i < 3; i++, mm === 12 ? (yy++, mm = 1) : mm++) {
+      const dt = ymd(yy, mm, Math.min(d, dim(yy, mm)));
+      if (dt >= start && dt >= from && dt <= to) yield dt;
+    }
+    return;
+  }
+  for (let yy = fy; yy <= ty; yy++) {
+    const dt = ymd(yy, m, Math.min(d, dim(yy, m)));
+    if (dt >= start && dt >= from && dt <= to) yield dt;
+  }
+}
+
+const when = (min: number) => ({ 10080: 'En una semana', 1440: 'Mañana', 120: 'En 2 horas', 30: 'En 30 minutos' } as Record<number, string>)[min] ?? `En ${min} min`;
+const hm = (t: string | null) => (t ? t.slice(0, 5) : null);
+
+type Notice = { key: string; family_id: string; at: number; title: string; body: string; url: string };
+
+async function dueNotices(now: number): Promise<Notice[]> {
+  const from = addDays(localToday(), -1);
+  const to = addDays(localToday(), 8);   // cubre el aviso de "1 semana antes"
+  const out: Notice[] = [];
+
+  const { data: events } = await db.from('events').select('*');
+  for (const e of events ?? []) {
+    const base = e.all_day ? '09:00' : (hm(e.start_time) ?? '09:00');
+    const detail = [e.all_day ? 'Todo el día' : hm(e.start_time), e.leave_time ? `Salir ${hm(e.leave_time)}` : null, e.location].filter(Boolean).join(' · ');
+    for (const date of dates(e.start_date, e.repeat, from, to)) {
+      const start = localToUtc(date, base);
+      for (const min of (e.reminders ?? []) as number[]) {
+        out.push({ key: `ev|${e.id}|${date}|${min}`, family_id: e.family_id, at: start - min * 60000, title: `${when(min)}: ${e.title}`, body: detail, url: `${APP_URL}#/calendario` });
+      }
+      if (e.leave_time) {
+        out.push({ key: `ev|${e.id}|${date}|salida`, family_id: e.family_id, at: localToUtc(date, hm(e.leave_time)!), title: `Hora de salir: ${e.title}`, body: [hm(e.start_time) ? `Empieza ${hm(e.start_time)}` : null, e.location].filter(Boolean).join(' · '), url: `${APP_URL}#/calendario` });
+      }
+    }
+  }
+
+  const { data: people } = await db.from('people').select('id, family_id, full_name, nickname, birth_date').not('birth_date', 'is', null);
+  for (const p of people ?? []) {
+    const name = p.nickname || p.full_name;
+    for (const date of dates(p.birth_date, 'yearly', from, to)) {
+      const age = Number(date.slice(0, 4)) - Number(p.birth_date.slice(0, 4));
+      out.push({ key: `cumple|${p.id}|${date}|-1`, family_id: p.family_id, at: localToUtc(addDays(date, -1), '09:00'), title: `Mañana cumple ${name}`, body: `Cumple ${age} años`, url: `${APP_URL}#/calendario` });
+      out.push({ key: `cumple|${p.id}|${date}|0`, family_id: p.family_id, at: localToUtc(date, '08:00'), title: `Hoy cumple ${name} 🎂`, body: `Cumple ${age} años`, url: `${APP_URL}#/calendario` });
+    }
+  }
+  return out.filter(n => n.at <= now && n.at > now - WINDOW_MS);
+}
+
+Deno.serve(async req => {
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
+  try {
+    await setupVapid();
+    const body = await req.json().catch(() => ({}));
+
+    // Aviso de prueba desde la app
+    if (body?.test) {
+      const token = (req.headers.get('Authorization') ?? '').replace('Bearer ', '');
+      const { data: { user } } = await db.auth.getUser(token);
+      if (!user) return json({ error: 'Sin sesión' }, 401);
+      const { data: subs } = await db.from('push_subscriptions').select('endpoint, p256dh, auth').eq('user_id', user.id);
+      const sent = await push(subs ?? [], { title: 'Aviso de prueba ✓', body: 'Así te llegarán los avisos de la app familiar.', url: APP_URL, tag: 'prueba' });
+      return json({ sent });
+    }
+
+    // Corrida programada
+    const cron = await secret('cron_secret');
+    if (!cron || req.headers.get('x-cron-secret') !== cron) return json({ error: 'No autorizado' }, 401);
+
+    const notices = await dueNotices(Date.now());
+    let sent = 0;
+    for (const n of notices) {
+      // Reservar el aviso; si ya existía, otra corrida lo envió
+      const { error } = await db.from('notification_log').insert({ key: n.key, family_id: n.family_id });
+      if (error) continue;
+      const { data: subs } = await db.from('push_subscriptions').select('endpoint, p256dh, auth').eq('family_id', n.family_id);
+      sent += await push(subs ?? [], { title: n.title, body: n.body, url: n.url, tag: n.key });
+    }
+    return json({ due: notices.length, sent });
+  } catch (e) {
+    console.error(e);
+    return json({ error: (e as Error).message }, 500);
+  }
+});

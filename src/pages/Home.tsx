@@ -44,6 +44,9 @@ export default function Home() {
         <Link to="/familia" className="tile">
           <b>Personas</b><span>Familia cercana y familia grande, parentesco y cumpleaños</span>
         </Link>
+        <Link to="/avisos" className="tile">
+          <b>Avisos en este celular</b><span>Notificaciones del calendario, hora de salir y cumpleaños</span>
+        </Link>
         {membership?.is_admin && (
           <Link to="/usuarios" className="tile">
             <b>Usuarios y roles</b><span>Quién entra a la app y qué puede hacer</span>
