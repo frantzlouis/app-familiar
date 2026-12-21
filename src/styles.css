@@ -155,3 +155,20 @@ select { min-height: 44px; }
 .upcoming li { margin: 4px 0; list-style: none; }
 .upcoming ul { padding-left: 0; }
 .cap-inline::first-letter { text-transform: uppercase; }
+
+/* ---------- Economía ---------- */
+.scroll-tabs { overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+.scroll-tabs button { flex: 0 0 auto; padding: 10px 14px; }
+.stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-bottom: 14px; }
+.stat { background: var(--card); border-radius: 14px; padding: 12px 14px; box-shadow: 0 1px 2px #0002; display: flex; flex-direction: column; gap: 2px; }
+.stat small { color: var(--muted); font-size: 13px; }
+.stat b { font-size: 20px; }
+.stat.wide { grid-column: span 2; }
+.stat.pos b { color: light-dark(#1f6b4f, #6fd3a5); }
+.stat.neg b { color: var(--danger); }
+.amount { white-space: nowrap; }
+.bar { height: 8px; background: var(--line); border-radius: 99px; overflow: hidden; margin-top: 6px; }
+.bar i { display: block; height: 100%; background: var(--brand); border-radius: 99px; }
+.plan { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 8px; }
+.plan li small { display: block; }
+.plain-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
