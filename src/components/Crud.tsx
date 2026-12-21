@@ -5,7 +5,7 @@ import { supabase } from '../lib/supabase';
 export type Field = {
   key: string;
   label: string;
-  type: 'text' | 'money' | 'percent' | 'number' | 'select' | 'date' | 'day' | 'textarea' | 'last4';
+  type: 'text' | 'money' | 'percent' | 'number' | 'select' | 'date' | 'time' | 'day' | 'textarea' | 'last4';
   options?: [string, string][];
   required?: boolean;
   placeholder?: string;
@@ -88,6 +88,7 @@ export default function Crud(p: Props) {
         </select>;
       case 'textarea': return <textarea {...common} rows={2} value={v} onChange={e => set(f.key, e.target.value)} />;
       case 'date': return <input {...common} type="date" value={v} onChange={e => set(f.key, e.target.value)} />;
+      case 'time': return <input {...common} type="time" value={typeof v === 'string' ? v.slice(0, 5) : v} onChange={e => set(f.key, e.target.value)} />;
       case 'money': return <input {...common} type="number" inputMode="decimal" min="0" step="0.01" value={v} onChange={e => set(f.key, e.target.value)} />;
       case 'percent': return <input {...common} type="number" inputMode="decimal" min="0" max="999" step="0.01" value={v} onChange={e => set(f.key, e.target.value)} />;
       case 'day': return <input {...common} type="number" inputMode="numeric" min="1" max="31" step="1" value={v} onChange={e => set(f.key, e.target.value)} />;

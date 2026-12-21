@@ -1,16 +1,16 @@
 :root {
   color-scheme: light dark;
-  --bg: light-dark(#f7f5f2, #15171a);
+  --bg: light-dark(#f4f6f8, #121518);
   --card: light-dark(#ffffff, #1f2226);
   --ink: light-dark(#1f2328, #e8e6e3);
   --muted: light-dark(#6b6b6b, #9aa0a6);
   --line: light-dark(#e2ded8, #33373c);
-  --brand: #3f6e8c;
-  --brand-soft: light-dark(#e3eef5, #22394a);
+  --brand: #16324F;
+  --brand-soft: light-dark(#e3ebf3, #22394a);
   --danger: #b3261e;
 }
 * { box-sizing: border-box; min-width: 0; }
-body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 "Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
 h1 { font-size: 26px; margin: 8px 0 4px; }
 h2 { font-size: 15px; margin: 22px 0 10px; text-transform: none; }
 code { font-size: 14px; }
@@ -209,3 +209,38 @@ table.mini td { padding: 4px 0; border-bottom: 1px solid var(--line); }
 table.mini td.num { text-align: right; }
 .stat small.pos-text { color: light-dark(#1f6b4f, #6fd3a5); }
 .stat small.err { color: var(--danger); }
+
+/* ---------- Diseño "Panel del día" ---------- */
+h1 { font-weight: 800; }
+.top { gap: 8px; padding: 8px 12px; padding-top: calc(8px + env(safe-area-inset-top)); }
+.top .back { display: inline-flex; align-items: center; gap: 4px; background: none; border: 0; color: #fff; font-weight: 700; font-size: 16px; padding: 8px 4px; min-height: 44px; text-decoration: none; flex: none; }
+.page { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
+.page.home { max-width: none; padding: 0 0 calc(96px + env(safe-area-inset-bottom)); }
+.hero { background: var(--brand); color: #fff; padding: calc(28px + env(safe-area-inset-top)) 20px 26px; border-radius: 0 0 28px 28px; display: flex; flex-direction: column; gap: 4px; }
+.hero h1 { margin: 0; font-size: 30px; line-height: 1.1; color: #fff; }
+.hero-date { font-size: 13px; font-weight: 600; color: #d5e1ec; }
+.hero-date::first-letter { text-transform: uppercase; }
+.hero-sub { font-size: 15px; color: #e3ecf4; }
+.home-body { max-width: 820px; margin: 0 auto; padding: 4px 20px 0; }
+.quick-add { display: flex; align-items: center; justify-content: center; gap: 6px; }
+.today { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.today a { display: flex; align-items: center; gap: 12px; background: var(--card); border-radius: 16px; padding: 10px 14px; min-height: 56px; color: var(--ink); text-decoration: none; box-shadow: 0 1px 2px #0001; }
+.today .ti { width: 36px; height: 36px; border-radius: 10px; display: flex; align-items: center; justify-content: center; flex: none; }
+.today .tt { flex: 1; font-weight: 600; font-size: 15px; }
+.today .tw { font-size: 13px; font-weight: 700; white-space: nowrap; }
+.mods { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px 8px; }
+@media (min-width: 640px) { .mods { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
+.mod { display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; color: var(--ink); text-decoration: none; font-size: 12px; font-weight: 600; line-height: 1.2; }
+.mod .mi { width: 56px; height: 56px; border-radius: 18px; display: flex; align-items: center; justify-content: center; }
+.mod.off { opacity: .55; }
+.mod small { font-size: 10px; color: var(--muted); font-weight: 600; margin-top: -2px; }
+.tabbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; background: var(--card); border-top: 1px solid var(--line); display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); padding-bottom: env(safe-area-inset-bottom); }
+.tabbar a { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 64px; color: var(--muted); text-decoration: none; font-size: 12px; font-weight: 600; }
+.tabbar a.on { color: light-dark(var(--brand), #9cc2e6); font-weight: 800; }
+.actions { bottom: calc(64px + env(safe-area-inset-bottom)); }
+.menu { list-style: none; margin: 12px 0 16px; padding: 0; }
+.menu li + li { border-top: 1px solid var(--line); }
+.menu a { display: flex; align-items: center; gap: 12px; padding: 12px 4px; color: var(--ink); text-decoration: none; }
+.menu .mt { flex: 1; display: flex; flex-direction: column; }
+.mi-sm { width: 36px; height: 36px; border-radius: 10px; background: var(--brand-soft); display: flex; align-items: center; justify-content: center; flex: none; }
+button.ghost { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }

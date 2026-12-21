@@ -10,6 +10,8 @@ import Creighton from './pages/Creighton';
 import Calendario from './pages/Calendario';
 import Avisos from './pages/Avisos';
 import Economia from './pages/Economia';
+import Salud from './pages/Salud';
+import Mas from './pages/Mas';
 
 export default function App() {
   const { session, membership, loading, error, refresh, signOut } = useSession();
@@ -49,6 +51,8 @@ export default function App() {
           <Route path="/avisos" element={<Avisos />} />
           <Route path="/economia" element={<Economia />} />
           <Route path="/economia/:tab" element={<Economia />} />
+          <Route path="/salud" element={<Salud />} />
+          <Route path="/mas" element={<Mas />} />
           <Route path="/usuarios" element={membership.is_admin ? <Usuarios /> : <Navigate to="/" />} />
           <Route path="*" element={<Navigate to="/" />} />
         </Routes>
