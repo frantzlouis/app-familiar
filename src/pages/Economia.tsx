@@ -1,4 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useParams } from 'react-router-dom';
+import Gastos from './economia/Gastos';
+import Reportes from './economia/Reportes';
+import type { Tx } from '../lib/report';
+import { addDays } from '../lib/creighton';
 import { supabase } from '../lib/supabase';
 import { useSession } from '../lib/session';
 import type { Person } from '../lib/types';
@@ -8,8 +13,8 @@ import { daysInMonth, ymd } from '../lib/calendar';
 import { todayStr } from '../lib/creighton';
 
 type Row = { id: string } & Record<string, any>;
-type Tab = 'resumen' | 'ingresos' | 'deudas' | 'metas' | 'cuentas' | 'presupuesto';
-const TABS: [Tab, string][] = [['resumen', 'Resumen'], ['ingresos', 'Ingresos'], ['deudas', 'Deudas'], ['metas', 'Metas'], ['cuentas', 'Cuentas'], ['presupuesto', 'Presupuesto']];
+type Tab = 'resumen' | 'gastos' | 'reportes' | 'ingresos' | 'deudas' | 'metas' | 'cuentas' | 'presupuesto';
+const TABS: [Tab, string][] = [['resumen', 'Resumen'], ['gastos', 'Gastos'], ['reportes', 'Reportes'], ['ingresos', 'Ingresos'], ['deudas', 'Deudas'], ['metas', 'Metas'], ['cuentas', 'Cuentas'], ['presupuesto', 'Presupuesto']];
 
 const ACCOUNT_KINDS: [string, string][] = [['debito', 'Débito'], ['ahorro', 'Ahorro'], ['inversion', 'Inversión'], ['credito', 'Crédito'], ['efectivo', 'Efectivo'], ['otro', 'Otro']];
 const INCOME_KINDS: [string, string][] = [['nomina', 'Nómina'], ['extra', 'Dinero extra'], ['otro', 'Otro']];
@@ -24,7 +29,9 @@ export default function Economia() {
   const { membership } = useSession();
   const fid = membership!.family_id;
   const canEdit = !!membership?.is_manager;
-  const [tab, setTab] = useState<Tab>('resumen');
+  const params = useParams();
+  const [tab, setTab] = useState<Tab>(TABS.some(t => t[0] === params.tab) ? params.tab as Tab : 'resumen');
+  const [txs, setTxs] = useState<Tx[]>([]);
   const [d, setD] = useState<{ accounts: Row[]; incomes: Row[]; debts: Row[]; goals: Row[]; budget: Row[]; people: Person[] }>(
     { accounts: [], incomes: [], debts: [], goals: [], budget: [], people: [] });
   const [err, setErr] = useState('');
@@ -33,10 +40,13 @@ export default function Economia() {
 
   const load = useCallback(async () => {
     const q = (t: string, o: string) => supabase.from(t).select('*').order(o);
-    const [a, i, de, g, b, p] = await Promise.all([q('fin_accounts', 'name'), q('fin_incomes', 'name'), q('fin_debts', 'name'), q('fin_goals', 'priority'), q('fin_budget', 'category'), q('people', 'full_name')]);
-    const e = [a, i, de, g, b, p].find(r => r.error)?.error;
+    const since = addDays(todayStr(), -400);
+    const [a, i, de, g, b, p, t] = await Promise.all([q('fin_accounts', 'name'), q('fin_incomes', 'name'), q('fin_debts', 'name'), q('fin_goals', 'priority'), q('fin_budget', 'category'), q('people', 'full_name'),
+      supabase.from('fin_transactions').select('*').gte('tx_date', since).order('tx_date', { ascending: false }).order('created_at', { ascending: false })]);
+    const e = [a, i, de, g, b, p, t].find(r => r.error)?.error;
     if (e) { setErr(e.message); return; }
     setErr('');
+    setTxs(t.data as Tx[]);
     setD({ accounts: a.data as Row[], incomes: i.data as Row[], debts: de.data as Row[], goals: g.data as Row[], budget: b.data as Row[], people: p.data as Person[] });
   }, []);
   useEffect(() => { load(); }, [load]);
@@ -196,6 +206,12 @@ export default function Economia() {
           <p className="muted small">Esta pantalla organiza sus números; no es asesoría financiera.</p>
         </>
       )}
+
+      {tab === 'gastos' && <Gastos familyId={fid} canEdit={canEdit} txs={txs} reload={load} autoFocus={params.tab === 'gastos'}
+        categories={[...new Set([...d.budget.map(b => b.category), ...BUDGET_CATS])]}
+        accounts={accountOpts} goals={d.goals.map(g => [g.id, g.name])} people={personOpts} />}
+
+      {tab === 'reportes' && <Reportes txs={txs} budget={d.budget.map(b => ({ category: b.category, amount: num(b.amount) }))} />}
 
       {tab === 'ingresos' && <Crud {...common} table="fin_incomes" rows={d.incomes} fields={incomeFields} addLabel="+ Ingreso"
         defaults={{ kind: 'nomina', frequency: 'quincenal' }} empty="Agreguen su nómina y cualquier dinero extra."

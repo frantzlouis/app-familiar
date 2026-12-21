@@ -48,6 +48,7 @@ export default function App() {
           <Route path="/calendario" element={<Calendario />} />
           <Route path="/avisos" element={<Avisos />} />
           <Route path="/economia" element={<Economia />} />
+          <Route path="/economia/:tab" element={<Economia />} />
           <Route path="/usuarios" element={membership.is_admin ? <Usuarios /> : <Navigate to="/" />} />
           <Route path="*" element={<Navigate to="/" />} />
         </Routes>

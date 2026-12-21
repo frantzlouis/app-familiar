@@ -28,6 +28,8 @@ export default function Home() {
       <h1>Hola, {membership?.display_name || 'bienvenido'}</h1>
       <p className="muted">{roles || 'Solo lectura'}</p>
 
+      <Link to="/economia/gastos" className="quick-add">+ Registrar gasto</Link>
+
       {upcoming.length > 0 && (
         <Link to="/calendario" className="card upcoming">
           <h2>Próximo en el calendario</h2>
