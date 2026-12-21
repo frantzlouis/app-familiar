@@ -55,7 +55,7 @@ export default function Crud(p: Props) {
     setBusy(true); setMsg(null);
     const row: Record<string, any> = { family_id: p.familyId };
     for (const f of p.fields) {
-      if (f.showIf && !f.showIf(draft)) { row[f.key] = null; continue; }
+      if (f.showIf && !f.showIf(draft)) { row[f.key] = f.type === 'weekdays' ? [] : f.type === 'checkbox' ? false : null; continue; }
       const v = draft[f.key];
       if (f.type === 'weekdays') { row[f.key] = Array.isArray(v) ? v : []; continue; }
       if (f.type === 'checkbox') { row[f.key] = !!v; continue; }
