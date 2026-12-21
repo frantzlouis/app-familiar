@@ -275,3 +275,15 @@ button.ghost { display: inline-flex; align-items: center; justify-content: cente
 .shop li:last-child { border-bottom: 0; }
 .shop li.done span { text-decoration: line-through; color: var(--muted); }
 .shop .check { min-height: 40px; }
+
+/* ---------- Tareas ---------- */
+.chores { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.chore { display: flex; flex-direction: row; align-items: center; gap: 14px; background: var(--card); border-radius: 14px; padding: 12px 14px; min-height: 60px; box-shadow: 0 1px 2px #0002; cursor: pointer; color: var(--ink); }
+.chore input { width: 26px; height: 26px; flex: none; accent-color: #5B3E8F; }
+.chore .ct { display: flex; flex-direction: column; }
+.chores li.done .ct b { text-decoration: line-through; color: var(--muted); }
+.week-day { display: flex; justify-content: space-between; width: 100%; background: var(--card); color: var(--ink); margin-top: 8px; font-weight: 500; box-shadow: 0 1px 2px #0002; }
+.chores-today { display: flex; align-items: center; gap: 12px; background: var(--card); border-radius: 16px; padding: 10px 14px; min-height: 56px; color: var(--ink); text-decoration: none; box-shadow: 0 1px 2px #0001; margin-bottom: 4px; }
+.chores-today .ti { width: 36px; height: 36px; border-radius: 10px; display: flex; align-items: center; justify-content: center; }
+.chores-today .tt { flex: 1; font-weight: 600; }
+.chores-today .tw { font-size: 13px; font-weight: 700; }

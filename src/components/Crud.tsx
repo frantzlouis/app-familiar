@@ -5,7 +5,7 @@ import { supabase } from '../lib/supabase';
 export type Field = {
   key: string;
   label: string;
-  type: 'text' | 'money' | 'percent' | 'number' | 'select' | 'date' | 'time' | 'day' | 'textarea' | 'last4';
+  type: 'text' | 'money' | 'percent' | 'number' | 'select' | 'date' | 'time' | 'day' | 'textarea' | 'last4' | 'weekdays' | 'checkbox';
   options?: [string, string][];
   required?: boolean;
   placeholder?: string;
@@ -44,7 +44,7 @@ export default function Crud(p: Props) {
 
   const open = (r?: Row) => {
     const base: Record<string, any> = r ? { ...r } : { ...(p.defaults ?? {}) };
-    for (const f of p.fields) if (base[f.key] == null) base[f.key] = '';
+    for (const f of p.fields) if (base[f.key] == null) base[f.key] = f.type === 'weekdays' ? [] : f.type === 'checkbox' ? false : '';
     setDraft(base); setConfirmDel(false); setMsg(null);
   };
   const set = (k: string, v: any) => setDraft(d => ({ ...d!, [k]: v }));
@@ -57,6 +57,8 @@ export default function Crud(p: Props) {
     for (const f of p.fields) {
       if (f.showIf && !f.showIf(draft)) { row[f.key] = null; continue; }
       const v = draft[f.key];
+      if (f.type === 'weekdays') { row[f.key] = Array.isArray(v) ? v : []; continue; }
+      if (f.type === 'checkbox') { row[f.key] = !!v; continue; }
       row[f.key] = v === '' || v == null ? null : NUMERIC.has(f.type) || f.numeric ? Number(v) : typeof v === 'string' ? v.trim() : v;
     }
     const q = draft.id
@@ -86,6 +88,14 @@ export default function Crud(p: Props) {
           {!f.required && <option value="">—</option>}
           {f.options!.map(([ov, ol]) => <option key={ov} value={ov}>{ol}</option>)}
         </select>;
+      case 'weekdays': {
+        const arr: number[] = Array.isArray(v) ? v : [];
+        return <span className="chips" role="group">{['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'].map((n, i) => {
+          const on = arr.includes(i);
+          return <button type="button" key={n} aria-pressed={on} className={'chip pill' + (on ? ' on' : '')} onClick={() => set(f.key, on ? arr.filter(x => x !== i) : [...arr, i].sort())}>{n}</button>;
+        })}</span>;
+      }
+      case 'checkbox': return <input id={common.id} type="checkbox" checked={!!v} onChange={e => set(f.key, e.target.checked)} />;
       case 'textarea': return <textarea {...common} rows={2} value={v} onChange={e => set(f.key, e.target.value)} />;
       case 'date': return <input {...common} type="date" value={v} onChange={e => set(f.key, e.target.value)} />;
       case 'time': return <input {...common} type="time" value={typeof v === 'string' ? v.slice(0, 5) : v} onChange={e => set(f.key, e.target.value)} />;

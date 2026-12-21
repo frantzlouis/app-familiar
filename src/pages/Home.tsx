@@ -8,6 +8,7 @@ import { MODULES } from '../modules';
 import type { Person } from '../lib/types';
 import Icon from '../components/Icon';
 import DoneButton from '../components/DoneButton';
+import { dueOn, type Chore } from '../lib/chores';
 import { doneKey, loadDone, loadLinkedDebts, type DoneRow, type LinkedDebt } from '../lib/eventDone';
 
 const when = (date: string, time: string | null) => {
@@ -25,6 +26,7 @@ export default function Home() {
 
   const [done, setDone] = useState<Map<string, DoneRow>>(new Map());
   const [debts, setDebts] = useState<Map<string, LinkedDebt>>(new Map());
+  const [chores, setChores] = useState<{ total: number; left: number } | null>(null);
 
   const load = useCallback(async () => {
     const [e, p, dn, db] = await Promise.all([
@@ -34,6 +36,15 @@ export default function Home() {
       loadLinkedDebts()
     ]);
     setDone(dn); setDebts(db);
+    const [c, cd] = await Promise.all([
+      supabase.from('chores').select('*'),
+      supabase.from('chore_done').select('chore_id').eq('occ_date', today)
+    ]);
+    if (!c.error) {
+      const due = ((c.data ?? []) as Chore[]).filter(x => dueOn(x, today));
+      const ok = new Set(((cd.data ?? []) as { chore_id: string }[]).map(x => x.chore_id));
+      setChores({ total: due.length, left: due.filter(x => !ok.has(x.id)).length });
+    }
     const occ = occurrences((e.data ?? []) as EventRow[], (p.data ?? []) as Person[], today, addDays(today, 7));
     setUpcoming(occ.filter(o => !(o.event && dn.has(doneKey(o.event.id, o.date)))).slice(0, 5));
   }, [today]);
@@ -49,6 +60,14 @@ export default function Home() {
 
       <div className="home-body">
         <Link to="/economia/gastos" className="quick-add"><Icon name="plus" size={20} /> Registrar gasto</Link>
+
+        {chores && chores.total > 0 && (
+          <Link to="/tareas" className="chores-today">
+            <span className="ti" style={{ background: '#ECE5F6', color: '#5B3E8F' }}><Icon name="check" size={20} /></span>
+            <span className="tt">Tareas de hoy</span>
+            <span className="tw" style={{ color: '#5B3E8F' }}>{chores.left === 0 ? 'Todas hechas ✓' : `${chores.left} pendiente${chores.left === 1 ? '' : 's'}`}</span>
+          </Link>
+        )}
 
         <h2>Próximos 7 días</h2>
         {upcoming === null ? <p className="muted small">Cargando…</p>
