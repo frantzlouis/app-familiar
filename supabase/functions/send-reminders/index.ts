@@ -94,7 +94,35 @@ function* dates(start: string, repeat: string, from: string, to: string): Genera
 const when = (min: number) => ({ 43200: 'En un mes', 10080: 'En una semana', 4320: 'En 3 días', 1440: 'Mañana', 120: 'En 2 horas', 30: 'En 30 minutos' } as Record<number, string>)[min] ?? `En ${Math.round(min / 1440)} días`;
 const hm = (t: string | null) => (t ? t.slice(0, 5) : null);
 
-type Notice = { key: string; family_id: string; at: number; title: string; body: string; url: string };
+type Notice = { key: string; family_id: string; at: number; title: string; body: string; url: string; tag?: string; user_ids?: string[] };
+
+// Creighton: desde la hora indicada, avisa cada N minutos hasta que exista el registro de hoy
+async function creightonNotices(now: number): Promise<Notice[]> {
+  const { data: settings } = await db.from('creighton_settings').select('*').eq('remind', true);
+  if (!settings?.length) return [];
+  const today = localToday();
+  const local = new Date(now + TZ_OFFSET_HOURS * 3600 * 1000);
+  const nowMin = local.getUTCHours() * 60 + local.getUTCMinutes();
+  const toMin = (t: string) => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };
+  const out: Notice[] = [];
+  for (const s of settings) {
+    const start = toMin(s.remind_time), end = toMin(s.until_time), every = s.every_min || 5;
+    if (nowMin < start || nowMin > end) continue;
+    const { count } = await db.from('creighton_entries').select('id', { count: 'exact', head: true })
+      .eq('family_id', s.family_id).eq('entry_date', today);
+    if (count) continue;  // ya registrado
+    const slot = start + Math.floor((nowMin - start) / every) * every;
+    const hhmm = `${pad(Math.floor(slot / 60))}:${pad(slot % 60)}`;
+    const first = slot === start;
+    out.push({
+      key: `crei|${s.family_id}|${today}|${hhmm}`, family_id: s.family_id, at: localToUtc(today, hhmm),
+      title: first ? 'Creighton: registra la observación de hoy' : 'Recordatorio: falta la observación de hoy',
+      body: `Toca para registrarla. Te avisaré cada ${every} minutos hasta que quede guardada.`,
+      url: `${APP_URL}#/creighton`, tag: `creighton-${today}`, user_ids: s.user_ids ?? []
+    });
+  }
+  return out;
+}
 
 async function dueNotices(now: number): Promise<Notice[]> {
   const from = addDays(localToday(), -1);
@@ -152,14 +180,17 @@ Deno.serve(async req => {
     const cron = await secret('cron_secret');
     if (!cron || req.headers.get('x-cron-secret') !== cron) return json({ error: 'No autorizado' }, 401);
 
-    const notices = await dueNotices(Date.now());
+    const now = Date.now();
+    const notices = [...await dueNotices(now), ...await creightonNotices(now)];
     let sent = 0;
     for (const n of notices) {
       // Reservar el aviso; si ya existía, otra corrida lo envió
       const { error } = await db.from('notification_log').insert({ key: n.key, family_id: n.family_id });
       if (error) continue;
-      const { data: subs } = await db.from('push_subscriptions').select('endpoint, p256dh, auth').eq('family_id', n.family_id);
-      sent += await push(subs ?? [], { title: n.title, body: n.body, url: n.url, tag: n.key });
+      let q = db.from('push_subscriptions').select('endpoint, p256dh, auth').eq('family_id', n.family_id);
+      if (n.user_ids?.length) q = q.in('user_id', n.user_ids);
+      const { data: subs } = await q;
+      sent += await push(subs ?? [], { title: n.title, body: n.body, url: n.url, tag: n.tag ?? n.key });
     }
     return json({ due: notices.length, sent });
   } catch (e) {

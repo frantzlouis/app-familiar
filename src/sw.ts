@@ -24,8 +24,10 @@ self.addEventListener('push', event => {
     icon: 'icon-192.png',
     badge: 'icon-192.png',
     tag: data.tag,
+    // Si llega otro aviso con la misma etiqueta (recordatorios repetidos), reemplaza al anterior y vuelve a sonar
+    renotify: !!data.tag,
     data: { url: data.url || './' }
-  }));
+  } as NotificationOptions));
 });
 
 self.addEventListener('notificationclick', event => {

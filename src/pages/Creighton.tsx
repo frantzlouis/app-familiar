@@ -6,7 +6,10 @@ import {
   fmtLong, fmtShort, normalize, peakCount, suggest, todayStr, type Entry, type Option
 } from '../lib/creighton';
 
-type Tab = 'registro' | 'grafica';
+type Tab = 'registro' | 'grafica' | 'aviso';
+type Reminder = { remind: boolean; remind_time: string; until_time: string; every_min: number; user_ids: string[] };
+type FamUser = { user_id: string; email: string; display_name: string | null };
+const DEFAULT_REMINDER: Reminder = { remind: true, remind_time: '21:00', until_time: '23:55', every_min: 5, user_ids: [] };
 type Msg = { text: string; err?: boolean } | null;
 
 function Chips({ opts, value, onChange, disabled }: { opts: Option[]; value: string | null; onChange: (v: string | null) => void; disabled?: boolean }) {
@@ -53,6 +56,9 @@ export default function Creighton() {
   const [busy, setBusy] = useState(false);
   const [confirmDel, setConfirmDel] = useState(false);
   const [importText, setImportText] = useState('');
+  const [rem, setRem] = useState<Reminder>(DEFAULT_REMINDER);
+  const [remSaved, setRemSaved] = useState(true);
+  const [famUsers, setFamUsers] = useState<FamUser[]>([]);
 
   const load = useCallback(async () => {
     const { data, error } = await supabase.from('creighton_entries').select('*').order('entry_date');
@@ -62,6 +68,30 @@ export default function Creighton() {
   }, []);
 
   useEffect(() => { load(); }, [load]);
+
+  // Aviso nocturno
+  useEffect(() => {
+    if (!membership) return;
+    (async () => {
+      const [{ data: cs }, { data: fu }] = await Promise.all([
+        supabase.from('creighton_settings').select('*').eq('family_id', membership.family_id).maybeSingle(),
+        supabase.from('family_users').select('user_id, email, display_name').eq('family_id', membership.family_id).order('created_at')
+      ]);
+      if (cs) setRem({ remind: cs.remind, remind_time: cs.remind_time.slice(0, 5), until_time: cs.until_time.slice(0, 5), every_min: cs.every_min, user_ids: cs.user_ids ?? [] });
+      setFamUsers((fu as FamUser[]) ?? []);
+    })();
+  }, [membership]);
+
+  const setR = <K extends keyof Reminder>(k: K, v: Reminder[K]) => { setRem(r => ({ ...r, [k]: v })); setRemSaved(false); };
+
+  async function saveReminder() {
+    if (!membership) return;
+    setBusy(true); setMsg(null);
+    const { error } = await supabase.from('creighton_settings').upsert({ family_id: membership.family_id, ...rem }, { onConflict: 'family_id' });
+    setBusy(false);
+    if (error) { setMsg({ text: error.message, err: true }); return; }
+    setRemSaved(true); setMsg({ text: 'Aviso guardado ✓' });
+  }
   useEffect(() => {
     const onVis = () => { if (!document.hidden) load(); };
     document.addEventListener('visibilitychange', onVis);
@@ -160,6 +190,7 @@ export default function Creighton() {
       <nav className="tabs" aria-label="Secciones">
         <button className={tab === 'registro' ? 'active' : ''} onClick={() => setTab('registro')}>Registro</button>
         <button className={tab === 'grafica' ? 'active' : ''} onClick={() => setTab('grafica')}>Gráfica</button>
+        <button className={tab === 'aviso' ? 'active' : ''} onClick={() => { setTab('aviso'); setMsg(null); }}>Aviso</button>
       </nav>
 
       {tab === 'registro' && (
@@ -288,6 +319,37 @@ export default function Creighton() {
             {msg && <p className={msg.err ? 'err' : 'muted'}>{msg.text}</p>}
           </section>
         </>
+      )}
+
+      {tab === 'aviso' && (
+        <section className="card stack">
+          <h2>Aviso nocturno</h2>
+          <p className="muted small">Desde la hora de inicio, manda un aviso cada ciertos minutos hasta que se guarde el registro de ese día. Si ya está registrado, no avisa.</p>
+          <label className="check"><input type="checkbox" disabled={!canEdit} checked={rem.remind} onChange={e => setR('remind', e.target.checked)} /> Aviso activado</label>
+          <div className="row">
+            <label style={{ flex: 1 }}>Empieza<input type="time" disabled={!canEdit} value={rem.remind_time} onChange={e => e.target.value && setR('remind_time', e.target.value)} /></label>
+            <label style={{ flex: 1 }}>Hasta<input type="time" disabled={!canEdit} value={rem.until_time} onChange={e => e.target.value && setR('until_time', e.target.value)} /></label>
+          </div>
+          <label>Repetir cada
+            <select disabled={!canEdit} value={rem.every_min} onChange={e => setR('every_min', Number(e.target.value))}>
+              {[5, 10, 15, 30].map(n => <option key={n} value={n}>{n} minutos</option>)}
+            </select>
+          </label>
+          <div>
+            <p className="small"><b>Avisar a</b></p>
+            {famUsers.map(u => (
+              <label key={u.user_id} className="check">
+                <input type="checkbox" disabled={!canEdit} checked={rem.user_ids.includes(u.user_id)}
+                  onChange={e => setR('user_ids', e.target.checked ? [...rem.user_ids, u.user_id] : rem.user_ids.filter(x => x !== u.user_id))} />
+                {' '}{u.display_name || u.email}
+              </label>
+            ))}
+            {!rem.user_ids.length && <p className="muted small">Sin nadie marcado, avisa a toda la familia.</p>}
+          </div>
+          <p className="muted small">Cada persona debe tener los avisos activados en su celular (Más → Avisos).</p>
+          {canEdit && <button onClick={saveReminder} disabled={busy || remSaved}>{busy ? 'Guardando…' : remSaved ? 'Guardado' : 'Guardar aviso'}</button>}
+          {msg && <p className={msg.err ? 'err' : 'muted'}>{msg.text}</p>}
+        </section>
       )}
     </>
   );
