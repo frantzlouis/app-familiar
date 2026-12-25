@@ -5,6 +5,7 @@ export type Chore = {
   id: string;
   title: string;
   person_id: string | null;
+  person_ids: string[];   // responsables (puede ser más de una persona)
   repeat: 'none' | 'daily' | 'weekdays' | 'weekly' | 'monthly';
   weekdays: number[];
   start_date: string;

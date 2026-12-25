@@ -99,7 +99,7 @@ type Notice = { key: string; family_id: string; at: number; title: string; body:
 // Tareas de la casa: avisos a las 9:00, 14:00 y 19:00 mientras haya tareas del día sin marcar como hechas
 const CHORE_SLOTS = ['09:00', '14:00', '19:00'];
 const weekdayOf = (s: string) => { const [y, m, d] = s.split('-').map(Number); return (new Date(Date.UTC(y, m - 1, d)).getUTCDay() + 6) % 7; };
-type ChoreRow = { id: string; family_id: string; title: string; person_id: string | null; repeat: string; weekdays: number[]; start_date: string; active: boolean };
+type ChoreRow = { id: string; family_id: string; title: string; person_ids: string[]; repeat: string; weekdays: number[]; start_date: string; active: boolean };
 function choreDueOn(c: ChoreRow, date: string): boolean {
   if (!c.active || date < c.start_date) return false;
   switch (c.repeat) {
@@ -120,7 +120,7 @@ async function choreNotices(now: number): Promise<Notice[]> {
   const slot = CHORE_SLOTS.filter(t => { const at = localToUtc(today, t); return at <= now && at > now - WINDOW_MS; })[0];
   if (!slot) return [];
   const [{ data: chores }, { data: done }, { data: people }] = await Promise.all([
-    db.from('chores').select('id, family_id, title, person_id, repeat, weekdays, start_date, active').eq('active', true),
+    db.from('chores').select('id, family_id, title, person_ids, repeat, weekdays, start_date, active').eq('active', true),
     db.from('chore_done').select('chore_id').eq('occ_date', today),
     db.from('people').select('id, user_id, nickname, full_name')
   ]);
@@ -130,10 +130,13 @@ async function choreNotices(now: number): Promise<Notice[]> {
   const groups = new Map<string, { family_id: string; user: string; titles: string[] }>();
   for (const c of (chores ?? []) as ChoreRow[]) {
     if (doneSet.has(c.id) || !choreDueOn(c, today)) continue;
-    const user = (c.person_id && userOf.get(c.person_id)) || '';
-    const k = `${c.family_id}|${user}`;
-    if (!groups.has(k)) groups.set(k, { family_id: c.family_id, user, titles: [] });
-    groups.get(k)!.titles.push(c.title);
+    // Cada responsable con usuario recibe su aviso; sin responsables con usuario → toda la familia
+    const users = [...new Set((c.person_ids ?? []).map(id => userOf.get(id)).filter((u): u is string => !!u))];
+    for (const user of users.length ? users : ['']) {
+      const k = `${c.family_id}|${user}`;
+      if (!groups.has(k)) groups.set(k, { family_id: c.family_id, user, titles: [] });
+      groups.get(k)!.titles.push(c.title);
+    }
   }
   const out: Notice[] = [];
   for (const g of groups.values()) {

@@ -5,7 +5,7 @@ import { supabase } from '../lib/supabase';
 export type Field = {
   key: string;
   label: string;
-  type: 'text' | 'money' | 'percent' | 'number' | 'select' | 'date' | 'time' | 'day' | 'textarea' | 'last4' | 'weekdays' | 'checkbox';
+  type: 'text' | 'money' | 'percent' | 'number' | 'select' | 'date' | 'time' | 'day' | 'textarea' | 'last4' | 'weekdays' | 'checkbox' | 'multi';
   options?: [string, string][];
   required?: boolean;
   placeholder?: string;
@@ -44,7 +44,7 @@ export default function Crud(p: Props) {
 
   const open = (r?: Row) => {
     const base: Record<string, any> = r ? { ...r } : { ...(p.defaults ?? {}) };
-    for (const f of p.fields) if (base[f.key] == null) base[f.key] = f.type === 'weekdays' ? [] : f.type === 'checkbox' ? false : '';
+    for (const f of p.fields) if (base[f.key] == null) base[f.key] = f.type === 'weekdays' || f.type === 'multi' ? [] : f.type === 'checkbox' ? false : '';
     setDraft(base); setConfirmDel(false); setMsg(null);
   };
   const set = (k: string, v: any) => setDraft(d => ({ ...d!, [k]: v }));
@@ -55,9 +55,9 @@ export default function Crud(p: Props) {
     setBusy(true); setMsg(null);
     const row: Record<string, any> = { family_id: p.familyId };
     for (const f of p.fields) {
-      if (f.showIf && !f.showIf(draft)) { row[f.key] = f.type === 'weekdays' ? [] : f.type === 'checkbox' ? false : null; continue; }
+      if (f.showIf && !f.showIf(draft)) { row[f.key] = f.type === 'weekdays' || f.type === 'multi' ? [] : f.type === 'checkbox' ? false : null; continue; }
       const v = draft[f.key];
-      if (f.type === 'weekdays') { row[f.key] = Array.isArray(v) ? v : []; continue; }
+      if (f.type === 'weekdays' || f.type === 'multi') { row[f.key] = Array.isArray(v) ? v : []; continue; }
       if (f.type === 'checkbox') { row[f.key] = !!v; continue; }
       row[f.key] = v === '' || v == null ? null : NUMERIC.has(f.type) || f.numeric ? Number(v) : typeof v === 'string' ? v.trim() : v;
     }
@@ -93,6 +93,13 @@ export default function Crud(p: Props) {
         return <span className="chips" role="group">{['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'].map((n, i) => {
           const on = arr.includes(i);
           return <button type="button" key={n} aria-pressed={on} className={'chip pill' + (on ? ' on' : '')} onClick={() => set(f.key, on ? arr.filter(x => x !== i) : [...arr, i].sort())}>{n}</button>;
+        })}</span>;
+      }
+      case 'multi': {
+        const arr: string[] = Array.isArray(v) ? v : [];
+        return <span className="chips" role="group">{f.options!.map(([ov, ol]) => {
+          const on = arr.includes(ov);
+          return <button type="button" key={ov} aria-pressed={on} className={'chip pill' + (on ? ' on' : '')} onClick={() => set(f.key, on ? arr.filter(x => x !== ov) : [...arr, ov])}>{ol}</button>;
         })}</span>;
       }
       case 'checkbox': return <input id={common.id} type="checkbox" checked={!!v} onChange={e => set(f.key, e.target.checked)} />;

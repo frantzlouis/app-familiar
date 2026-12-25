@@ -41,9 +41,9 @@ export default function Tareas() {
 
   const family = people.filter(p => p.circle === 'nuclear');
   const personOpts: [string, string][] = family.map(p => [p.id, p.nickname || p.full_name]);
-  const nameOf = (id: string | null) => (id ? personOpts.find(o => o[0] === id)?.[1] ?? '' : 'Cualquiera');
+  const namesOf = (ids?: string[] | null) => (ids?.length ? ids.map(id => personOpts.find(o => o[0] === id)?.[1]).filter(Boolean).join(', ') : 'Cualquiera');
 
-  const dayList = useMemo(() => chores.filter(c => dueOn(c, day) && (!who || c.person_id === who))
+  const dayList = useMemo(() => chores.filter(c => dueOn(c, day) && (!who || (c.person_ids ?? []).includes(who)))
     .sort((a, b) => Number(done.has(key(a.id, day))) - Number(done.has(key(b.id, day))) || (a.due_time ?? '99').localeCompare(b.due_time ?? '99')), [chores, day, who, done]);
   const doneCount = dayList.filter(c => done.has(key(c.id, day))).length;
 
@@ -62,13 +62,13 @@ export default function Tareas() {
   const week = weekOf(day);
   const weekStats = family.map(p => {
     let total = 0, ok = 0;
-    for (const d of week) for (const c of chores) if (c.person_id === p.id && dueOn(c, d)) { total++; if (done.has(key(c.id, d))) ok++; }
+    for (const d of week) for (const c of chores) if ((c.person_ids ?? []).includes(p.id) && dueOn(c, d)) { total++; if (done.has(key(c.id, d))) ok++; }
     return { id: p.id, name: p.nickname || p.full_name, total, ok };
   }).filter(s => s.total > 0);
 
   const fields: Field[] = [
     { key: 'title', label: 'Tarea', type: 'text', required: true, list: ['Lavar los trastes', 'Sacar la basura', 'Barrer', 'Trapear', 'Tender la cama', 'Recoger juguetes', 'Lavar ropa', 'Doblar ropa', 'Regar plantas', 'Darle de comer a la mascota', 'Hacer la tarea', 'Limpiar el baño', 'Ir al súper'] },
-    { key: 'person_id', label: 'Le toca a', type: 'select', options: personOpts },
+    { key: 'person_ids', label: 'Le toca a (puedes elegir varias personas)', type: 'multi', options: personOpts, help: 'Sin nadie marcado, le toca a cualquiera.' },
     { key: 'repeat', label: 'Se repite', type: 'select', options: REPEATS, required: true },
     { key: 'weekdays', label: 'Qué días', type: 'weekdays', showIf: d => d.repeat === 'weekly' },
     { key: 'start_date', label: 'Desde', type: 'date', required: true, help: 'Para "Una sola vez" o "Cada mes", esta fecha marca el día.' },
@@ -116,7 +116,7 @@ export default function Tareas() {
                         <input type="checkbox" checked={!!d} disabled={!canEdit} onChange={() => toggle(c)} />
                         <span className="ct">
                           <b>{c.title}</b>
-                          <small className="muted">{[nameOf(c.person_id), c.due_time ? c.due_time.slice(0, 5) : null, c.notes].filter(Boolean).join(' · ')}</small>
+                          <small className="muted">{[namesOf(c.person_ids), c.due_time ? c.due_time.slice(0, 5) : null, c.notes].filter(Boolean).join(' · ')}</small>
                         </span>
                       </label>
                     </li>
@@ -163,7 +163,7 @@ export default function Tareas() {
         <Crud table="chores" familyId={fid} canEdit={canEdit} reload={load} rows={chores as any} fields={fields} addLabel="+ Tarea"
           defaults={{ repeat: 'daily', start_date: todayStr(), active: true, weekdays: [] }}
           empty="Agreguen las tareas de la casa y a quién le tocan."
-          summary={r => ({ title: r.title, sub: [nameOf(r.person_id), repeatLabel(r as Chore), r.due_time ? String(r.due_time).slice(0, 5) : null, r.active ? null : 'Pausada'].filter(Boolean).join(' · ') })} />
+          summary={r => ({ title: r.title, sub: [namesOf(r.person_ids), repeatLabel(r as Chore), r.due_time ? String(r.due_time).slice(0, 5) : null, r.active ? null : 'Pausada'].filter(Boolean).join(' · ') })} />
       )}
     </>
   );
