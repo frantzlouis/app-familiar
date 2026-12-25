@@ -96,6 +96,83 @@ const hm = (t: string | null) => (t ? t.slice(0, 5) : null);
 
 type Notice = { key: string; family_id: string; at: number; title: string; body: string; url: string; tag?: string; user_ids?: string[] };
 
+// Tareas de la casa: avisos a las 9:00, 14:00 y 19:00 mientras haya tareas del día sin marcar como hechas
+const CHORE_SLOTS = ['09:00', '14:00', '19:00'];
+const weekdayOf = (s: string) => { const [y, m, d] = s.split('-').map(Number); return (new Date(Date.UTC(y, m - 1, d)).getUTCDay() + 6) % 7; };
+type ChoreRow = { id: string; family_id: string; title: string; person_id: string | null; repeat: string; weekdays: number[]; start_date: string; active: boolean };
+function choreDueOn(c: ChoreRow, date: string): boolean {
+  if (!c.active || date < c.start_date) return false;
+  switch (c.repeat) {
+    case 'none': return date === c.start_date;
+    case 'daily': return true;
+    case 'weekdays': return weekdayOf(date) < 5;
+    case 'weekly': return (c.weekdays?.length ? c.weekdays : [weekdayOf(c.start_date)]).includes(weekdayOf(date));
+    case 'monthly': {
+      const [y, m, d] = date.split('-').map(Number);
+      return d === Math.min(Number(c.start_date.slice(8)), dim(y, m));
+    }
+  }
+  return false;
+}
+
+async function choreNotices(now: number): Promise<Notice[]> {
+  const today = localToday();
+  const slot = CHORE_SLOTS.filter(t => { const at = localToUtc(today, t); return at <= now && at > now - WINDOW_MS; })[0];
+  if (!slot) return [];
+  const [{ data: chores }, { data: done }, { data: people }] = await Promise.all([
+    db.from('chores').select('id, family_id, title, person_id, repeat, weekdays, start_date, active').eq('active', true),
+    db.from('chore_done').select('chore_id').eq('occ_date', today),
+    db.from('people').select('id, user_id, nickname, full_name')
+  ]);
+  const doneSet = new Set((done ?? []).map((d: { chore_id: string }) => d.chore_id));
+  const userOf = new Map((people ?? []).map((p: { id: string; user_id: string | null }) => [p.id, p.user_id]));
+  // Agrupar por familia y por usuario responsable ('' = sin responsable con usuario → toda la familia)
+  const groups = new Map<string, { family_id: string; user: string; titles: string[] }>();
+  for (const c of (chores ?? []) as ChoreRow[]) {
+    if (doneSet.has(c.id) || !choreDueOn(c, today)) continue;
+    const user = (c.person_id && userOf.get(c.person_id)) || '';
+    const k = `${c.family_id}|${user}`;
+    if (!groups.has(k)) groups.set(k, { family_id: c.family_id, user, titles: [] });
+    groups.get(k)!.titles.push(c.title);
+  }
+  const out: Notice[] = [];
+  for (const g of groups.values()) {
+    const n = g.titles.length;
+    out.push({
+      key: `tareas|${g.family_id}|${g.user || 'todos'}|${today}|${slot}`, family_id: g.family_id, at: localToUtc(today, slot),
+      title: n === 1 ? 'Tienes 1 tarea pendiente hoy' : `Tienes ${n} tareas pendientes hoy`,
+      body: g.titles.slice(0, 4).join(' · ') + (n > 4 ? ` y ${n - 4} más` : '') + '. Márcala como hecha para dejar de recibir avisos.',
+      url: `${APP_URL}#/tareas`, tag: `tareas-${today}`, user_ids: g.user ? [g.user] : []
+    });
+  }
+  return out;
+}
+
+// Cola de avisos inmediatos (tarea asignada, agregado a un evento, cambios en Creighton)
+type QueueRow = { id: number; family_id: string; user_ids: string[]; exclude_user: string | null; title: string; body: string | null; url: string | null; tag: string | null };
+async function processQueue(): Promise<number> {
+  const { data } = await db.from('notify_queue').update({ sent_at: new Date().toISOString() }).is('sent_at', null).select('*');
+  const rows = ((data ?? []) as QueueRow[]).sort((a, b) => a.id - b.id);
+  // Varios avisos con la misma etiqueta para las mismas personas (por ejemplo, una importación) se juntan en uno
+  const groups = new Map<string, QueueRow[]>();
+  for (const r of rows) {
+    const k = `${r.family_id}|${r.tag ?? r.id}|${[...r.user_ids].sort().join(',')}|${r.exclude_user ?? ''}`;
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k)!.push(r);
+  }
+  let sent = 0;
+  for (const list of groups.values()) {
+    const last = list[list.length - 1];
+    let q = db.from('push_subscriptions').select('endpoint, p256dh, auth, user_id').eq('family_id', last.family_id);
+    if (last.user_ids.length) q = q.in('user_id', last.user_ids);
+    const { data: subs } = await q;
+    const targets = (subs ?? []).filter((s: { user_id: string }) => s.user_id !== last.exclude_user);
+    const body = (last.body ?? '') + (list.length > 1 ? ` (y ${list.length - 1} cambio${list.length > 2 ? 's' : ''} más)` : '');
+    sent += await push(targets, { title: last.title, body, url: last.url ?? APP_URL, tag: last.tag ?? `cola-${last.id}` });
+  }
+  return sent;
+}
+
 // Creighton: desde la hora indicada, avisa cada N minutos hasta que exista el registro de hoy
 async function creightonNotices(now: number): Promise<Notice[]> {
   const { data: settings } = await db.from('creighton_settings').select('*').eq('remind', true);
@@ -180,9 +257,11 @@ Deno.serve(async req => {
     const cron = await secret('cron_secret');
     if (!cron || req.headers.get('x-cron-secret') !== cron) return json({ error: 'No autorizado' }, 401);
 
+    let sent = await processQueue();
+    if (body?.queue) return json({ queue: true, sent });
+
     const now = Date.now();
-    const notices = [...await dueNotices(now), ...await creightonNotices(now)];
-    let sent = 0;
+    const notices = [...await dueNotices(now), ...await creightonNotices(now), ...await choreNotices(now)];
     for (const n of notices) {
       // Reservar el aviso; si ya existía, otra corrida lo envió
       const { error } = await db.from('notification_log').insert({ key: n.key, family_id: n.family_id });

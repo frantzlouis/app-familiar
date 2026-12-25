@@ -16,6 +16,7 @@ export type Person = {
   circle: 'nuclear' | 'extendida';
   birth_date: string | null;
   notes: string | null;
+  user_id?: string | null;   // usuario de la app ligado a esta persona (para sus avisos)
   updated_by?: string | null;
 };
 

@@ -2,18 +2,19 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { supabase } from '../lib/supabase';
 import { useSession } from '../lib/session';
 import { birthdayLabel } from '../lib/dates';
-import type { Person } from '../lib/types';
+import type { FamilyUser, Person } from '../lib/types';
 
 const RELACIONES = ['Yo', 'Esposa', 'Esposo', 'Hijo', 'Hija', 'Papá', 'Mamá', 'Suegro', 'Suegra', 'Hermano', 'Hermana',
   'Cuñado', 'Cuñada', 'Abuelo', 'Abuela', 'Tío', 'Tía', 'Primo', 'Prima', 'Sobrino', 'Sobrina', 'Padrino', 'Madrina', 'Amigo cercano', 'Amiga cercana'];
 
 type Draft = Partial<Person>;
-const EMPTY: Draft = { full_name: '', nickname: '', relationship: '', circle: 'nuclear', birth_date: '', notes: '' };
+const EMPTY: Draft = { full_name: '', nickname: '', relationship: '', circle: 'nuclear', birth_date: '', notes: '', user_id: null };
 
 export default function Familia() {
   const { membership } = useSession();
   const canEdit = !!membership?.is_manager;
   const [people, setPeople] = useState<Person[]>([]);
+  const [users, setUsers] = useState<FamilyUser[]>([]);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState(false);
@@ -23,6 +24,12 @@ export default function Familia() {
     if (error) setMsg(error.message); else setPeople(data as Person[]);
   }
   useEffect(() => { load(); }, []);
+  useEffect(() => {
+    if (!membership) return;
+    supabase.from('family_users').select('*').eq('family_id', membership.family_id).order('created_at')
+      .then(({ data }) => setUsers((data as FamilyUser[]) ?? []));
+  }, [membership]);
+  const userName = (id?: string | null) => { const u = users.find(x => x.user_id === id); return u ? (u.display_name || u.email) : null; };
 
   function set<K extends keyof Draft>(k: K, v: Draft[K]) { setDraft(d => ({ ...d!, [k]: v })); }
 
@@ -37,7 +44,8 @@ export default function Familia() {
       relationship: draft.relationship?.trim() || null,
       circle: draft.circle || 'nuclear',
       birth_date: draft.birth_date || null,
-      notes: draft.notes?.trim() || null
+      notes: draft.notes?.trim() || null,
+      user_id: draft.user_id || null
     };
     const { error } = draft.id
       ? await supabase.from('people').update(row).eq('id', draft.id)
@@ -90,6 +98,17 @@ export default function Familia() {
           <label>Notas
             <textarea rows={2} value={draft.notes || ''} onChange={e => set('notes', e.target.value)} />
           </label>
+          <label>Usa la app como (para recibir sus avisos)
+            <select value={draft.user_id || ''} onChange={e => set('user_id', e.target.value || null)}>
+              <option value="">No usa la app</option>
+              {users.map(u => (
+                <option key={u.user_id} value={u.user_id}
+                  disabled={people.some(p => p.user_id === u.user_id && p.id !== draft.id)}>
+                  {u.display_name || u.email}
+                </option>
+              ))}
+            </select>
+          </label>
           <div className="row">
             <button disabled={busy}>{busy ? 'Guardando…' : 'Guardar'}</button>
             <button type="button" className="ghost" onClick={() => setDraft(null)}>Cancelar</button>
@@ -108,6 +127,7 @@ export default function Familia() {
                 <div>
                   <b>{p.nickname || p.full_name}</b>
                   {p.relationship && <span className="tag">{p.relationship}</span>}
+                  {p.user_id && <span className="tag">📱 {userName(p.user_id) ?? 'Usa la app'}</span>}
                 </div>
                 {p.birth_date && <small className="muted">{birthdayLabel(p.birth_date)}</small>}
               </li>

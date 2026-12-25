@@ -7,9 +7,9 @@ import {
 } from '../lib/creighton';
 
 type Tab = 'registro' | 'grafica' | 'aviso';
-type Reminder = { remind: boolean; remind_time: string; until_time: string; every_min: number; user_ids: string[] };
+type Reminder = { remind: boolean; remind_time: string; until_time: string; every_min: number; user_ids: string[]; notify_changes: boolean };
 type FamUser = { user_id: string; email: string; display_name: string | null };
-const DEFAULT_REMINDER: Reminder = { remind: true, remind_time: '21:00', until_time: '23:55', every_min: 5, user_ids: [] };
+const DEFAULT_REMINDER: Reminder = { remind: true, remind_time: '21:00', until_time: '23:55', every_min: 5, user_ids: [], notify_changes: true };
 type Msg = { text: string; err?: boolean } | null;
 
 function Chips({ opts, value, onChange, disabled }: { opts: Option[]; value: string | null; onChange: (v: string | null) => void; disabled?: boolean }) {
@@ -77,7 +77,7 @@ export default function Creighton() {
         supabase.from('creighton_settings').select('*').eq('family_id', membership.family_id).maybeSingle(),
         supabase.from('family_users').select('user_id, email, display_name').eq('family_id', membership.family_id).order('created_at')
       ]);
-      if (cs) setRem({ remind: cs.remind, remind_time: cs.remind_time.slice(0, 5), until_time: cs.until_time.slice(0, 5), every_min: cs.every_min, user_ids: cs.user_ids ?? [] });
+      if (cs) setRem({ remind: cs.remind, remind_time: cs.remind_time.slice(0, 5), until_time: cs.until_time.slice(0, 5), every_min: cs.every_min, user_ids: cs.user_ids ?? [], notify_changes: cs.notify_changes ?? true });
       setFamUsers((fu as FamUser[]) ?? []);
     })();
   }, [membership]);
@@ -346,6 +346,8 @@ export default function Creighton() {
             ))}
             {!rem.user_ids.length && <p className="muted small">Sin nadie marcado, avisa a toda la familia.</p>}
           </div>
+          <h2>Cambios en la gráfica</h2>
+          <label className="check"><input type="checkbox" disabled={!canEdit} checked={rem.notify_changes} onChange={e => setR('notify_changes', e.target.checked)} /> Avisar a los demás cuando alguien agregue o modifique un registro</label>
           <p className="muted small">Cada persona debe tener los avisos activados en su celular (Más → Avisos).</p>
           {canEdit && <button onClick={saveReminder} disabled={busy || remSaved}>{busy ? 'Guardando…' : remSaved ? 'Guardado' : 'Guardar aviso'}</button>}
           {msg && <p className={msg.err ? 'err' : 'muted'}>{msg.text}</p>}
