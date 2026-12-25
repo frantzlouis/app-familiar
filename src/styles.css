@@ -304,3 +304,7 @@ input[type=file] { font-size: 14px; padding: 8px; }
 .result.pass b { color: light-dark(#1f6b4f, #6fd3a5); }
 .result.fail b { color: var(--danger); }
 .pass-line { position: absolute; left: 0; right: 0; border-top: 2px dashed var(--ink); opacity: .5; pointer-events: none; }
+
+/* Tareas: quién la hizo */
+.chores li .done-by { display: flex; flex-direction: row; align-items: center; gap: 8px; margin: 6px 0 2px 54px; font-size: 13px; color: var(--muted); }
+.chores li .done-by select { width: auto; flex: 0 1 auto; padding: 4px 8px; font-size: .85rem; }

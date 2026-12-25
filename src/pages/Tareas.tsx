@@ -9,7 +9,7 @@ import { REPEATS, dueOn, repeatLabel, weekOf, type Chore } from '../lib/chores';
 
 type Tab = 'hoy' | 'semana' | 'todas';
 const TABS: [Tab, string][] = [['hoy', 'Hoy'], ['semana', 'Semana'], ['todas', 'Todas']];
-type Done = { chore_id: string; occ_date: string; done_by: string | null };
+type Done = { chore_id: string; occ_date: string; done_by: string | null; done_by_person: string | null };
 const key = (id: string, d: string) => `${id}|${d}`;
 
 export default function Tareas() {
@@ -22,12 +22,13 @@ export default function Tareas() {
   const [people, setPeople] = useState<Person[]>([]);
   const [day, setDay] = useState(todayStr());
   const [who, setWho] = useState('');
+  const [myPerson, setMyPerson] = useState<string | null>(null);
   const [err, setErr] = useState('');
 
   const load = useCallback(async () => {
     const [c, d, p] = await Promise.all([
       supabase.from('chores').select('*').order('title'),
-      supabase.from('chore_done').select('chore_id, occ_date, done_by').gte('occ_date', addDays(todayStr(), -45)),
+      supabase.from('chore_done').select('chore_id, occ_date, done_by, done_by_person').gte('occ_date', addDays(todayStr(), -45)),
       supabase.from('people').select('*').order('full_name')
     ]);
     const e = [c, d, p].find(x => x.error)?.error;
@@ -36,6 +37,8 @@ export default function Tareas() {
     setChores(c.data as Chore[]);
     setDone(new Map((d.data as Done[]).map(x => [key(x.chore_id, x.occ_date), x])));
     setPeople(p.data as Person[]);
+    const { data: { session } } = await supabase.auth.getSession();
+    setMyPerson((p.data as Person[]).find(x => x.user_id && x.user_id === session?.user.id)?.id ?? null);
   }, []);
   useEffect(() => { load(); }, [load]);
 
@@ -52,19 +55,34 @@ export default function Tareas() {
     const k = key(c.id, day);
     const was = done.get(k);
     // Cambio inmediato en pantalla; si falla, se revierte
-    setDone(m => { const n = new Map(m); was ? n.delete(k) : n.set(k, { chore_id: c.id, occ_date: day, done_by: membership!.email }); return n; });
+    // Al marcarla, queda hecha por quien la marca (si su usuario está ligado a una persona); se puede cambiar abajo
+    const by = myPerson;
+    setDone(m => { const n = new Map(m); was ? n.delete(k) : n.set(k, { chore_id: c.id, occ_date: day, done_by: membership!.email, done_by_person: by }); return n; });
     const { error } = was
       ? await supabase.from('chore_done').delete().eq('chore_id', c.id).eq('occ_date', day)
-      : await supabase.from('chore_done').insert({ chore_id: c.id, occ_date: day, family_id: fid });
+      : await supabase.from('chore_done').insert({ chore_id: c.id, occ_date: day, family_id: fid, done_by_person: by });
+    if (error) { setErr(error.message); load(); }
+  }
+
+  async function setDoneBy(c: Chore, person: string) {
+    const k = key(c.id, day);
+    setDone(m => { const n = new Map(m); const d = n.get(k); if (d) n.set(k, { ...d, done_by_person: person || null }); return n; });
+    const { error } = await supabase.from('chore_done').update({ done_by_person: person || null }).eq('chore_id', c.id).eq('occ_date', day);
     if (error) { setErr(error.message); load(); }
   }
 
   const week = weekOf(day);
   const weekStats = family.map(p => {
-    let total = 0, ok = 0;
-    for (const d of week) for (const c of chores) if ((c.person_ids ?? []).includes(p.id) && dueOn(c, d)) { total++; if (done.has(key(c.id, d))) ok++; }
-    return { id: p.id, name: p.nickname || p.full_name, total, ok };
-  }).filter(s => s.total > 0);
+    let total = 0, ok = 0, did = 0, forOthers = 0;
+    for (const d of week) for (const c of chores) {
+      if (!dueOn(c, d)) continue;
+      const mine = (c.person_ids ?? []).includes(p.id);
+      const dn = done.get(key(c.id, d));
+      if (mine) { total++; if (dn) ok++; }
+      if (dn?.done_by_person === p.id) { did++; if (!mine) forOthers++; }
+    }
+    return { id: p.id, name: p.nickname || p.full_name, total, ok, did, forOthers };
+  }).filter(s => s.total > 0 || s.did > 0);
 
   const fields: Field[] = [
     { key: 'title', label: 'Tarea', type: 'text', required: true, list: ['Lavar los trastes', 'Sacar la basura', 'Barrer', 'Trapear', 'Tender la cama', 'Recoger juguetes', 'Lavar ropa', 'Doblar ropa', 'Regar plantas', 'Darle de comer a la mascota', 'Hacer la tarea', 'Limpiar el baño', 'Ir al súper'] },
@@ -119,6 +137,15 @@ export default function Tareas() {
                           <small className="muted">{[namesOf(c.person_ids), c.due_time ? c.due_time.slice(0, 5) : null, c.notes].filter(Boolean).join(' · ')}</small>
                         </span>
                       </label>
+                      {d && (
+                        <label className="done-by small">
+                          Hecha por
+                          <select value={d.done_by_person ?? ''} disabled={!canEdit} onChange={e => setDoneBy(c, e.target.value)}>
+                            <option value="">¿Quién la hizo?</option>
+                            {personOpts.map(([id, n]) => <option key={id} value={id}>{n}</option>)}
+                          </select>
+                        </label>
+                      )}
                     </li>
                   );
                 })}
@@ -139,8 +166,9 @@ export default function Tareas() {
               <ul className="hbars">
                 {weekStats.map(s => (
                   <li key={s.id}>
-                    <div className="row between nowrap"><span>{s.name}</span><b>{s.ok} de {s.total}</b></div>
-                    <div className="hb-track"><i className="s1" style={{ width: `${(s.ok / s.total) * 100}%` }} /></div>
+                    <div className="row between nowrap"><span>{s.name}</span><b>{s.total ? `${s.ok} de ${s.total}` : 'Sin asignadas'}</b></div>
+                    {s.total > 0 && <div className="hb-track"><i className="s1" style={{ width: `${(s.ok / s.total) * 100}%` }} /></div>}
+                    <small className="muted">Hizo {s.did} {s.did === 1 ? 'tarea' : 'tareas'}{s.forOthers ? ` · ${s.forOthers} de otras personas` : ''}</small>
                   </li>
                 ))}
               </ul>
