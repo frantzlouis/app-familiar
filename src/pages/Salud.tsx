@@ -5,10 +5,14 @@ import type { Person } from '../lib/types';
 import Crud, { type Field } from '../components/Crud';
 import { deleteLinkedEvent, syncEvent } from '../lib/eventSync';
 import { fmtShort, todayStr } from '../lib/creighton';
+import { BEFORE, EVERY, UNITS, dosesBetween, durationLabel, everyLabel, isoMs, msDate, msIso, msTime, nextDose, nowLocalMs, type Med } from '../lib/meds';
 
 type Row = { id: string } & Record<string, any>;
-type Tab = 'citas' | 'vacunas' | 'fichas';
-const TABS: [Tab, string][] = [['citas', 'Citas'], ['vacunas', 'Vacunas'], ['fichas', 'Fichas']];
+type Tab = 'recetas' | 'citas' | 'vacunas' | 'fichas';
+const TABS: [Tab, string][] = [['recetas', 'Recetas'], ['citas', 'Citas'], ['vacunas', 'Vacunas'], ['fichas', 'Fichas']];
+type Taken = { med_id: string; dose_at: string; taken_by_person: string | null };
+const MEDS = ['Paracetamol', 'Ibuprofeno', 'Amoxicilina', 'Loratadina', 'Cetirizina', 'Montelukast', 'Salbutamol', 'Ambroxol', 'Omeprazol', 'Metformina', 'Losartán', 'Vitamina D', 'Ácido fólico', 'Hierro'];
+const HOUR = 3600 * 1000;
 
 const SPECIALTIES = ['Pediatra', 'Médico general', 'Dentista', 'Ginecólogo', 'Alergólogo', 'Otorrino', 'Oftalmólogo', 'Dermatólogo', 'Nutriólogo', 'Laboratorio'];
 const VACCINES = ['BCG', 'Hepatitis B', 'Hexavalente', 'Rotavirus', 'Neumocócica conjugada', 'Influenza', 'SRP (sarampión, rubéola, parotiditis)', 'Hepatitis A', 'Varicela', 'DPT', 'VPH', 'COVID-19', 'Td (tétanos y difteria)', 'Neumocócica polisacárida'];
@@ -20,7 +24,11 @@ export default function Salud() {
   const { membership } = useSession();
   const fid = membership!.family_id;
   const canEdit = !!membership?.is_manager;
-  const [tab, setTab] = useState<Tab>('citas');
+  const [tab, setTab] = useState<Tab>('recetas');
+  const [meds, setMeds] = useState<Med[]>([]);
+  const [taken, setTaken] = useState<Map<string, Taken>>(new Map());
+  const [myPerson, setMyPerson] = useState<string | null>(null);
+  const [now, setNow] = useState(nowLocalMs());
   const [who, setWho] = useState<string>('');
   const [d, setD] = useState<{ people: Person[]; profiles: Row[]; appts: Row[]; vaccines: Row[] }>({ people: [], profiles: [], appts: [], vaccines: [] });
   const [err, setErr] = useState('');
@@ -36,8 +44,20 @@ export default function Salud() {
     if (e) { setErr(e.message); return; }
     setErr('');
     setD({ people: p.data as Person[], profiles: f.data as Row[], appts: a.data as Row[], vaccines: v.data as Row[] });
+    const { data: { session } } = await supabase.auth.getSession();
+    setMyPerson((p.data as Person[]).find(x => x.user_id && x.user_id === session?.user.id)?.id ?? null);
+    // Recetas y tomas de los últimos días (si todavía no se corre la migración 0019, se avisa)
+    const [m, t] = await Promise.all([
+      supabase.from('health_meds').select('*').order('created_at', { ascending: false }),
+      supabase.from('health_med_doses').select('med_id, dose_at, taken_by_person').gte('dose_at', msIso(nowLocalMs() - 3 * 24 * HOUR))
+    ]);
+    if (m.error || t.error) { setErr((m.error || t.error)!.message); return; }
+    setMeds(m.data as Med[]);
+    setTaken(new Map((t.data as Taken[]).map(x => [`${x.med_id}|${x.dose_at.slice(0, 16)}`, x])));
+    setNow(nowLocalMs());
   }, []);
   useEffect(() => { load(); }, [load]);
+  useEffect(() => { const i = setInterval(() => setNow(nowLocalMs()), 60000); return () => clearInterval(i); }, []);
 
   const family = d.people.filter(p => p.circle === 'nuclear');
   const personOpts: [string, string][] = family.map(p => [p.id, p.nickname || p.full_name]);
@@ -89,6 +109,49 @@ export default function Salud() {
   ];
   const common = { familyId: fid, canEdit, reload: load };
 
+  // ---------- Recetas ----------
+  const medFields: Field[] = [
+    personField,
+    { key: 'medication', label: 'Medicamento', type: 'text', required: true, list: MEDS },
+    { key: 'dose', label: 'Dosis', type: 'text', placeholder: '1 tableta de 500 mg, 5 ml, 2 disparos…' },
+    { key: 'every_hours', label: 'Cada cuánto', type: 'select', options: EVERY, required: true, numeric: true },
+    { key: 'start_date', label: 'Primera toma: fecha', type: 'date', required: true },
+    { key: 'start_time', label: 'Primera toma: hora', type: 'time', required: true, help: 'Las demás tomas se calculan a partir de esta hora.' },
+    { key: 'duration_unit', label: 'Duración', type: 'select', options: UNITS, required: true },
+    { key: 'duration_value', label: 'Cuántos', type: 'number', required: true, showIf: x => x.duration_unit !== 'continuo', placeholder: '7, 15, 3…' },
+    { key: 'notify_before', label: 'Aviso', type: 'select', options: BEFORE, required: true, numeric: true },
+    { key: 'prescribed_by', label: 'Recetó', type: 'text', placeholder: 'Doctor(a) o clínica' },
+    { key: 'notes', label: 'Indicaciones', type: 'textarea', placeholder: 'Con alimentos, no manejar, suspender si…' },
+    { key: 'active', label: 'Activa (desmárcala para suspenderla)', type: 'checkbox' }
+  ];
+  const ended = (m: Med) => !!m.end_at && isoMs(m.end_at) <= now;
+  const myMeds = mine(meds as unknown as Row[]) as unknown as Med[];
+  const medRows = [...myMeds].sort((a, b) => Number(ended(a) || !a.active) - Number(ended(b) || !b.active));
+  // Tomas de hoy (y las de la madrugada siguiente no; solo el día de hoy)
+  const dayStart = Date.UTC(...(today.split('-').map(Number).map((n, i) => (i === 1 ? n - 1 : n)) as [number, number, number]));
+  const todayDoses = myMeds.filter(m => m.active)
+    .flatMap(m => dosesBetween(m, dayStart, dayStart + 24 * HOUR).map(t => ({ m, t, k: `${m.id}|${msIso(t).slice(0, 16)}` })))
+    .sort((a, b) => a.t - b.t);
+  async function markTaken(m: Med, t: number) {
+    const k = `${m.id}|${msIso(t).slice(0, 16)}`;
+    const was = taken.get(k);
+    setTaken(x => { const n = new Map(x); was ? n.delete(k) : n.set(k, { med_id: m.id, dose_at: msIso(t), taken_by_person: myPerson }); return n; });
+    const { error } = was
+      ? await supabase.from('health_med_doses').delete().eq('med_id', m.id).eq('dose_at', msIso(t))
+      : await supabase.from('health_med_doses').insert({ med_id: m.id, dose_at: msIso(t), family_id: fid, taken_by_person: myPerson });
+    if (error) { setErr(error.message); load(); }
+  }
+  const medSummary = (m: Med) => {
+    const nx = m.active && !ended(m) ? nextDose(m, now) : null;
+    return {
+      title: `${m.medication} · ${nameOf(m.person_id)}`,
+      sub: [m.dose, everyLabel(m.every_hours), durationLabel(m),
+        m.end_at ? `hasta ${fmtShort(m.end_at.slice(0, 10))} ${m.end_at.slice(11, 16)}` : null,
+        nx ? `próxima: ${msDate(nx) === today ? 'hoy' : fmtShort(msDate(nx))} ${msTime(nx)}` : null].filter(Boolean).join(' · '),
+      right: !m.active ? 'Suspendida' : ended(m) ? 'Terminada' : undefined
+    };
+  };
+
   return (
     <>
       <h1>Salud</h1>
@@ -103,6 +166,37 @@ export default function Salud() {
       )}
       {err && <p className="err">{err}</p>}
       {personOpts.length === 0 && <p className="muted">Primero registren a la familia cercana en <b>Familia</b> (Personas).</p>}
+
+      {tab === 'recetas' && (
+        <>
+          <section className="card">
+            <h2>Tomas de hoy</h2>
+            {todayDoses.length === 0
+              ? <p className="muted small">No hay tomas programadas para hoy.</p>
+              : <ul className="plain-list doses">
+                  {todayDoses.map(({ m, t, k }) => {
+                    const tk = taken.get(k);
+                    const late = !tk && t < now - 15 * 60000;
+                    return (
+                      <li key={k} className={'row between nowrap' + (tk ? ' taken' : '')}>
+                        <span><b>{msTime(t)}</b> · {m.medication}{m.dose ? ` (${m.dose})` : ''} — {nameOf(m.person_id)}
+                          {tk && <small className="muted"> · tomada{tk.taken_by_person ? ` (marcó ${nameOf(tk.taken_by_person)})` : ''}</small>}
+                          {late && <small className="err"> · pendiente</small>}
+                        </span>
+                        {canEdit && <button type="button" className={tk ? 'ghost small' : 'small'} onClick={() => markTaken(m, t)}>{tk ? 'Deshacer' : 'Tomada'}</button>}
+                      </li>
+                    );
+                  })}
+                </ul>}
+          </section>
+          <Crud {...common} table="health_meds" rows={medRows as unknown as Row[]} fields={medFields} addLabel="+ Receta"
+            defaults={{ person_id: who, start_date: today, every_hours: 8, duration_unit: 'dias', duration_value: 7, notify_before: 5, active: true }}
+            empty="Registren cada receta: medicamento, cada cuántas horas, desde cuándo y por cuánto tiempo."
+            intro={<p className="muted small">Antes de cada toma llega un aviso a la persona (si usa la app) o a toda la familia (por ejemplo, para los niños).</p>}
+            summary={r => medSummary(r as unknown as Med)}
+            extra={r => r.notes ? <div><small>{r.notes}</small></div> : null} />
+        </>
+      )}
 
       {tab === 'citas' && <Crud {...common} table="health_appointments" rows={appts} fields={apptFields} addLabel="+ Cita"
         defaults={{ person_id: who, appt_date: today }} empty="Sin citas registradas."

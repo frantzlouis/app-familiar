@@ -308,3 +308,9 @@ input[type=file] { font-size: 14px; padding: 8px; }
 /* Tareas: quién la hizo */
 .chores li .done-by { display: flex; flex-direction: row; align-items: center; gap: 8px; margin: 6px 0 2px 54px; font-size: 13px; color: var(--muted); }
 .chores li .done-by select { width: auto; flex: 0 1 auto; padding: 4px 8px; font-size: .85rem; }
+
+/* Salud: tomas de hoy */
+.doses li { gap: 10px; padding: 8px 0; border-bottom: 1px solid #8882; }
+.doses li:last-child { border-bottom: 0; }
+.doses li.taken > span { opacity: .6; }
+.doses li.taken > span b { text-decoration: line-through; }

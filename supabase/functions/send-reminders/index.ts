@@ -151,6 +151,46 @@ async function choreNotices(now: number): Promise<Notice[]> {
   return out;
 }
 
+// Recetas: aviso unos minutos antes de cada toma (a la persona si usa la app; si no, a toda la familia)
+type MedRow = { id: string; family_id: string; person_id: string; medication: string; dose: string | null; every_hours: number; start_date: string; start_time: string; end_at: string | null; notify_before: number };
+const MED_WINDOW_MS = 10 * 60 * 1000;   // si una corrida falla, el aviso sale en la siguiente (hasta 10 min tarde)
+async function medNotices(now: number): Promise<Notice[]> {
+  const { data: meds } = await db.from('health_meds').select('id, family_id, person_id, medication, dose, every_hours, start_date, start_time, end_at, notify_before').eq('active', true);
+  if (!meds?.length) return [];
+  const { data: people } = await db.from('people').select('id, user_id, nickname, full_name');
+  const pmap = new Map((people ?? []).map((p: { id: string; user_id: string | null; nickname: string | null; full_name: string }) => [p.id, p]));
+  const nowLocal = now + TZ_OFFSET_HOURS * 3600 * 1000;   // ms "locales"
+  const fmt = (t: number) => { const x = new Date(t); return { date: ymd(x.getUTCFullYear(), x.getUTCMonth() + 1, x.getUTCDate()), time: `${pad(x.getUTCHours())}:${pad(x.getUTCMinutes())}` }; };
+  const out: Notice[] = [];
+  for (const m of meds as MedRow[]) {
+    const step = Number(m.every_hours) * 3600 * 1000;
+    if (!(step > 0)) continue;
+    const before = (m.notify_before ?? 5) * 60000;
+    const start = localToUtc(m.start_date, hm(m.start_time)!) + TZ_OFFSET_HOURS * 3600 * 1000;   // ms locales
+    const end = m.end_at ? localToUtc(m.end_at.slice(0, 10), m.end_at.slice(11, 16)) + TZ_OFFSET_HOURS * 3600 * 1000 : Infinity;
+    // tomas cuyo aviso cae en los últimos 10 minutos
+    const from = nowLocal + before - MED_WINDOW_MS, to = nowLocal + before;
+    for (let t = start + Math.max(0, Math.ceil((from - start) / step)) * step; t <= to && t < end; t += step) {
+      const { date, time } = fmt(t);
+      const p = pmap.get(m.person_id);
+      const name = p ? (p.nickname || p.full_name) : '';
+      out.push({
+        key: `med|${m.id}|${date}T${time}`, family_id: m.family_id, at: localToUtc(date, time) - before,
+        title: `💊 ${m.notify_before ? `En ${m.notify_before} min` : 'Ahora'}: ${m.medication}${name ? ` — ${name}` : ''}`,
+        body: [m.dose, `Toma de las ${time}`].filter(Boolean).join(' · '),
+        url: `${APP_URL}#/salud`, tag: `med-${m.id}`, user_ids: p?.user_id ? [p.user_id] : [],
+        dose_at: `${date}T${time}:00`, med_id: m.id
+      } as Notice);
+    }
+  }
+  // No avisar si la toma ya se marcó como tomada
+  const ids = [...new Set(out.map(n => (n as Notice & { med_id: string }).med_id))];
+  if (!ids.length) return out;
+  const { data: taken } = await db.from('health_med_doses').select('med_id, dose_at').in('med_id', ids);
+  const tk = new Set((taken ?? []).map((r: { med_id: string; dose_at: string }) => `${r.med_id}|${r.dose_at.slice(0, 16)}`));
+  return out.filter(n => !tk.has(`${(n as Notice & { med_id: string }).med_id}|${(n as Notice & { dose_at: string }).dose_at.slice(0, 16)}`) && n.at <= now && n.at > now - MED_WINDOW_MS);
+}
+
 // Cola de avisos inmediatos (tarea asignada, agregado a un evento, cambios en Creighton)
 type QueueRow = { id: number; family_id: string; user_ids: string[]; exclude_user: string | null; title: string; body: string | null; url: string | null; tag: string | null };
 async function processQueue(): Promise<number> {
@@ -264,7 +304,7 @@ Deno.serve(async req => {
     if (body?.queue) return json({ queue: true, sent });
 
     const now = Date.now();
-    const notices = [...await dueNotices(now), ...await creightonNotices(now), ...await choreNotices(now)];
+    const notices = [...await dueNotices(now), ...await creightonNotices(now), ...await choreNotices(now), ...await medNotices(now)];
     for (const n of notices) {
       // Reservar el aviso; si ya existía, otra corrida lo envió
       const { error } = await db.from('notification_log').insert({ key: n.key, family_id: n.family_id });
